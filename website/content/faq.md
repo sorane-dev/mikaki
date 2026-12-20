@@ -46,7 +46,7 @@ OpenID Connectによる連携には、管理者によるクライアントの事
 
 ## 不具合や対応状況はどこで確認できますか？
 
-[GitHubのソースコードとドキュメント](https://github.com/masanork/mikaki)を公開しています。[Issues](https://github.com/masanork/mikaki/issues)には既知の課題があります。公開の報告に招待コード、ログインURL中のコード、トークン、個人データを含めないでください。
+[GitHubのソースコードとドキュメント](https://github.com/sorane-dev/mikaki)を公開しています。[Issues](https://github.com/sorane-dev/mikaki/issues)には既知の課題があります。公開の報告に招待コード、ログインURL中のコード、トークン、個人データを含めないでください。
 
 ## 次に読む
 

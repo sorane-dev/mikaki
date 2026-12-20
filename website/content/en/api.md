@@ -113,7 +113,7 @@ Do not depend on browser-return/notification arrival order. Continue enforcing s
 
 ## Detailed contracts and changes
 
-This reference follows the [RP contract](https://github.com/masanork/mikaki/blob/main/docs/rp-integration.md), [session/check](https://github.com/masanork/mikaki/blob/main/docs/rp-session-check.md), [UserInfo](https://github.com/masanork/mikaki/blob/main/docs/oidc-access-token-and-userinfo.md) and [current token error implementation](https://github.com/masanork/mikaki/blob/main/crates/worker/src/lib.rs). Consult [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) for the standard. During this experimental phase, check current public Discovery, the target commit and operational configuration when integrating.
+This reference follows the [RP contract](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-integration.md), [session/check](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-session-check.md), [UserInfo](https://github.com/sorane-dev/mikaki/blob/main/docs/oidc-access-token-and-userinfo.md) and [current token error implementation](https://github.com/sorane-dev/mikaki/blob/main/crates/worker/src/lib.rs). Consult [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) for the standard. During this experimental phase, check current public Discovery, the target commit and operational configuration when integrating.
 
 ## Read next
 

@@ -19,10 +19,10 @@ The workflow validates all three BOMs with a SHA-256-pinned CycloneDX CLI binary
 After downloading an `attested-worker-<commit>` workflow artifact into `artifacts/`, verify its build provenance and the Rust SBOM and CBOM attestations:
 
 ```sh
-gh attestation verify artifacts/mikaki-worker.tar.gz -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml
-gh attestation verify artifacts/mikaki-worker.tar.gz -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+gh attestation verify artifacts/mikaki-worker.tar.gz -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml
+gh attestation verify artifacts/mikaki-worker.tar.gz -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
   --predicate-type https://cyclonedx.org/bom
 ```
 

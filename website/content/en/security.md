@@ -22,7 +22,7 @@ The Owner Vault is being developed to store encrypted names and notes. Attribute
 
 The server stores ciphertext and operational metadata such as item types and update times. Consented sharing lets a selected recipient decrypt the disclosed data. Downloaded plaintext files and data already delivered to a recipient cannot be recalled.
 
-Read [Using Vault](vault.md) for saving, sharing and transfer limitations. Recovery after losing every usable unlock method and compatibility with every real device are not guaranteed. The design is in the [Vault documentation](https://github.com/masanork/mikaki/blob/main/docs/personal-vault.md).
+Read [Using Vault](vault.md) for saving, sharing and transfer limitations. Recovery after losing every usable unlock method and compatibility with every real device are not guaranteed. The design is in the [Vault documentation](https://github.com/sorane-dev/mikaki/blob/main/docs/personal-vault.md).
 
 ## What OpenID, FAPI and FIDO cover
 
@@ -38,11 +38,11 @@ These targets differ. A successful passkey login or a test run without failures 
 
 These are dated development and local test records for specific configurations. They do not qualify the current production deployment under the same certification profiles.
 
-**OpenID Connect — September 29, 2026:** Config OP finished PASSED. Basic OP finished with 22 PASSED, 4 REVIEW, 8 SKIPPED, 1 WARNING and 0 FAILED in an isolated conformance deployment using HTTPS and Chromium virtual passkeys. See the [OIDC scope and evidence](https://github.com/masanork/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md).
+**OpenID Connect — September 29, 2026:** Config OP finished PASSED. Basic OP finished with 22 PASSED, 4 REVIEW, 8 SKIPPED, 1 WARNING and 0 FAILED in an isolated conformance deployment using HTTPS and Chromium virtual passkeys. See the [OIDC scope and evidence](https://github.com/sorane-dev/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md).
 
-**FAPI 2.0 — September 30, 2026:** The selected isolated Final AS profile completed 52 modules with 45 PASSED, 4 REVIEW, 3 SKIPPED, 0 FAILED and none unfinished. It used private-key client authentication, PAR to push authorization requests in advance, and DPoP to bind token use to a sender key. Human review, production-edge TLS and independent client/resource-server qualification remain separate work. See the [FAPI run record](https://github.com/masanork/mikaki/blob/main/docs/fapi2-conformance-2026-09-30.md) and [readiness details](https://github.com/masanork/mikaki/blob/main/docs/fapi2-readiness.md).
+**FAPI 2.0 — September 30, 2026:** The selected isolated Final AS profile completed 52 modules with 45 PASSED, 4 REVIEW, 3 SKIPPED, 0 FAILED and none unfinished. It used private-key client authentication, PAR to push authorization requests in advance, and DPoP to bind token use to a sender key. Human review, production-edge TLS and independent client/resource-server qualification remain separate work. See the [FAPI run record](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-conformance-2026-09-30.md) and [readiness details](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-readiness.md).
 
-**FIDO2 Server — September 29, 2026:** Development runs with Tools 1.9.2 recorded 167 passes and 0 failures each for isolated native and Wasm adapters. Their test configuration supports broader algorithms and attestation than the normal product configuration. These are not official submission results. The MDS profile was `mds3.0`; the tool's ES256K case remained pending and unexecuted. See the [certification preparation and scope](https://github.com/masanork/mikaki/blob/main/docs/webauthn-certification-readiness.md).
+**FIDO2 Server — September 29, 2026:** Development runs with Tools 1.9.2 recorded 167 passes and 0 failures each for isolated native and Wasm adapters. Their test configuration supports broader algorithms and attestation than the normal product configuration. These are not official submission results. The MDS profile was `mds3.0`; the tool's ES256K case remained pending and unexecuted. See the [certification preparation and scope](https://github.com/sorane-dev/mikaki/blob/main/docs/webauthn-certification-readiness.md).
 
 The [conformance index](conformance.md) also covers logout and bounded OID4VC tests, with tool versions, verdicts and untested scope. See [specifications](specifications.md) for public deployment capabilities.
 
@@ -52,7 +52,7 @@ The [conformance index](conformance.md) also covers logout and bounded OID4VC te
 
 The remaining FAPI reviews cover direct authorization without PAR and reused, expired or wrong-client references. Skipped optional capabilities include additional claims selection and refresh tokens. An application that needs those features requires additional implementation and qualification.
 
-Virtual passkeys and test adapters cannot establish compatibility with every real device. The [device evidence](https://github.com/masanork/mikaki/blob/main/docs/webauthn-device-compatibility.md) distinguishes observed operations from untested operating systems, browsers and authenticators. FIDO2 preparation also requires freezing the submitted version/configuration, checking MDS requirements and completing interoperability testing.
+Virtual passkeys and test adapters cannot establish compatibility with every real device. The [device evidence](https://github.com/sorane-dev/mikaki/blob/main/docs/webauthn-device-compatibility.md) distinguishes observed operations from untested operating systems, browsers and authenticators. FIDO2 preparation also requires freezing the submitted version/configuration, checking MDS requirements and completing interoperability testing.
 
 ## Certification programs
 
@@ -67,7 +67,7 @@ The FIDO Alliance's [FIDO2 Server certification](https://fidoalliance.org/certif
 3. From the actual connected application, test registered callbacks, session checks, revocation, logout and OP outages.
 4. If certification is an adoption requirement, check the required product, version and profile. These development records alone do not meet that requirement.
 
-The [source code](https://github.com/masanork/mikaki) and [session limitations](https://github.com/masanork/mikaki/blob/main/docs/session-lifecycle.md) describe implementation details and open work.
+The [source code](https://github.com/sorane-dev/mikaki) and [session limitations](https://github.com/sorane-dev/mikaki/blob/main/docs/session-lifecycle.md) describe implementation details and open work.
 
 ## Read next
 

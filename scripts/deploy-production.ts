@@ -315,7 +315,7 @@ async function main() {
   const source = releaseSource(root);
   assert.equal(process.env.GITHUB_EVENT_NAME, 'push');
   assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-  assert.equal(process.env.GITHUB_REPOSITORY, 'masanork/mikaki');
+  assert.equal(process.env.GITHUB_REPOSITORY, 'sorane-dev/mikaki');
   assert.equal(source.commit, process.env.GITHUB_SHA);
   assert.ok(source.clean);
   const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });

@@ -9,14 +9,14 @@ updated: 2026-10-03
 ---
 
 To try the public IdP in your browser, open the [public integration demo](integration-demo.md).
-Use the existing [Helpdesk RP](https://github.com/masanork/mikaki/tree/main/crates/helpdesk-rp) as an executable integration example. This small Rust/Wasm and Worker application has login and protected pages. **It connects to a disposable local OP, not a registered public IdP client or a production support service.**
+Use the existing [Helpdesk RP](https://github.com/sorane-dev/mikaki/tree/main/crates/helpdesk-rp) as an executable integration example. This small Rust/Wasm and Worker application has login and protected pages. **It connects to a disposable local OP, not a registered public IdP client or a production support service.**
 
 ## Prepare and start
 
-Use the Node and Rust versions pinned in [.node-version](https://github.com/masanork/mikaki/blob/main/.node-version) and [rust-toolchain.toml](https://github.com/masanork/mikaki/blob/main/rust-toolchain.toml). Install the Rust Wasm target and wasm-pack as described in [development setup](https://github.com/masanork/mikaki/blob/main/docs/getting-started.md).
+Use the Node and Rust versions pinned in [.node-version](https://github.com/sorane-dev/mikaki/blob/main/.node-version) and [rust-toolchain.toml](https://github.com/sorane-dev/mikaki/blob/main/rust-toolchain.toml). Install the Rust Wasm target and wasm-pack as described in [development setup](https://github.com/sorane-dev/mikaki/blob/main/docs/getting-started.md).
 
 ```sh
-git clone https://github.com/masanork/mikaki.git
+git clone https://github.com/sorane-dev/mikaki.git
 cd mikaki
 npm ci
 npm run build
@@ -41,10 +41,10 @@ Ctrl+C destroys this runner's keys and databases. This procedure does not use pu
 
 | Source | Behavior |
 | --- | --- |
-| [RP Worker](https://github.com/masanork/mikaki/blob/main/crates/helpdesk-rp/worker.ts) | Browser-bound state/nonce, S256 PKCE, ES256 assertions, ID Token validation, cookies, leases and Back-Channel receipt |
-| [Rust application](https://github.com/masanork/mikaki/tree/main/crates/helpdesk-rp/src) | Public articles and ticket validation |
-| [Local runner](https://github.com/masanork/mikaki/blob/main/local/runtime.ts) | Separate OP/RP keys, disposable D1, client/invitation initialization |
-| [Browser test](https://github.com/masanork/mikaki/blob/main/local/test/helpdesk.test.ts) | Virtual-passkey registration/login, other-user ticket rejection, permissions, revocation and signed logout notifications |
+| [RP Worker](https://github.com/sorane-dev/mikaki/blob/main/crates/helpdesk-rp/worker.ts) | Browser-bound state/nonce, S256 PKCE, ES256 assertions, ID Token validation, cookies, leases and Back-Channel receipt |
+| [Rust application](https://github.com/sorane-dev/mikaki/tree/main/crates/helpdesk-rp/src) | Public articles and ticket validation |
+| [Local runner](https://github.com/sorane-dev/mikaki/blob/main/local/runtime.ts) | Separate OP/RP keys, disposable D1, client/invitation initialization |
+| [Browser test](https://github.com/sorane-dev/mikaki/blob/main/local/test/helpdesk.test.ts) | Virtual-passkey registration/login, other-user ticket rejection, permissions, revocation and signed logout notifications |
 
 Keep state, nonce, signature validation and session expiry even in a small integration. Replace ticket functionality with your own protected page.
 
@@ -63,7 +63,7 @@ The test uses a Chromium virtual authenticator rather than requiring physical bi
 
 The local OP is a TypeScript test adapter, distinct from the production Rust OP. In particular, the runner's `LOCAL_ONLY=true` selects a form-based `/session/check`, while **the public IdP requires JSON**. Do not reuse local configuration in production.
 
-A real deployment needs its own HTTPS origin and D1, registered client ID, exact callback and RP-specific P-256 public JWK registration. Keep its private key in the RP Worker's `RP_PRIVATE_JWK` secret; do not share OP keys or databases. Check the RP's two migrations, Back-Channel receiver, operational policy and failure behavior. The [RP README](https://github.com/masanork/mikaki/blob/main/crates/helpdesk-rp/README.md) lists preparation requirements.
+A real deployment needs its own HTTPS origin and D1, registered client ID, exact callback and RP-specific P-256 public JWK registration. Keep its private key in the RP Worker's `RP_PRIVATE_JWK` secret; do not share OP keys or databases. Check the RP's two migrations, Back-Channel receiver, operational policy and failure behavior. The [RP README](https://github.com/sorane-dev/mikaki/blob/main/crates/helpdesk-rp/README.md) lists preparation requirements.
 
 Deploying this example also requires staff provisioning, abuse controls, ticket retention/deletion and backups, monitoring and real-device checks.
 

@@ -42,7 +42,7 @@ Docs uses a dedicated RP Worker, HTTPS origin, D1 database and RP-specific ES256
 | Check                                                                   | Scope                                                                                                                                                  |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | PKCE, state, nonce, ID Token signature, issuer / audience               | Existing RP implementation and local integration tests                                                                                                 |
-| Passkey login, session checks, RP logout and rejection after revocation | [Docs RP browser test](https://github.com/masanork/mikaki/blob/main/local/test/docs-rp.test.ts), using a disposable local OP and virtual authenticator |
+| Passkey login, session checks, RP logout and rejection after revocation | [Docs RP browser test](https://github.com/sorane-dev/mikaki/blob/main/local/test/docs-rp.test.ts), using a disposable local OP and virtual authenticator |
 | Public IdP client registration                                          | Dedicated public key, callback and Back-Channel receiver registered by an operator                                                                     |
 | Public passkey round trip and actual notification delivery              | Require participant actions; registration or local success alone does not establish these                                                              |
 

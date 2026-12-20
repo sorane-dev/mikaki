@@ -24,7 +24,7 @@ Local development and conformance environments have separate issuers, keys and d
 
 User registration requires an invitation. Administrators register application clients. Public dynamic client registration and self-service production SaaS onboarding are not provided. User passkey enrollment and developer client registration are different procedures.
 
-The [security policy](https://github.com/masanork/mikaki/blob/main/SECURITY.md) states that there are no supported releases and that the local implementation is not intended to protect real accounts or data. Evaluate with test accounts and synthetic data. Avoid entrusting irreplaceable information to this experimental setup, including the public service.
+The [security policy](https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md) states that there are no supported releases and that the local implementation is not intended to protect real accounts or data. Evaluate with test accounts and synthetic data. Avoid entrusting irreplaceable information to this experimental setup, including the public service.
 
 Find the request channel and required information in [invitation and integration requests](contact.md).
 
@@ -40,25 +40,25 @@ Session policies are configurable. Use response values from the [API reference](
 
 Passkey authentication, RP sessions and Vault decryption keys are separate. The server stores Vault ciphertext and operational metadata such as item types and update times. Released data and downloaded plaintext cannot be recalled.
 
-Comprehensive service guarantees for loss of every unlock method, universal device compatibility, retention periods or deletion deadlines are not established. Before handling real data, an operator must define retention, deletion, backups, recovery procedures and responsibilities for the target configuration. Read [Vault limitations](vault.md) and [release/recovery procedures](https://github.com/masanork/mikaki/blob/main/docs/release-and-recovery.md).
+Comprehensive service guarantees for loss of every unlock method, universal device compatibility, retention periods or deletion deadlines are not established. Before handling real data, an operator must define retention, deletion, backups, recovery procedures and responsibilities for the target configuration. Read [Vault limitations](vault.md) and [release/recovery procedures](https://github.com/sorane-dev/mikaki/blob/main/docs/release-and-recovery.md).
 
 ## Versions and changes
 
-Inspect implementation, history and development progress in the [repository](https://github.com/masanork/mikaki) and [CI](https://github.com/masanork/mikaki/actions). The main branch need not match the public IdP's active version/configuration. Check implementation, local testing, deployment and operational activation separately.
+Inspect implementation, history and development progress in the [repository](https://github.com/sorane-dev/mikaki) and [CI](https://github.com/sorane-dev/mikaki/actions). The main branch need not match the public IdP's active version/configuration. Check implementation, local testing, deployment and operational activation separately.
 
 Dates, tool versions and targets in the [conformance index](conformance.md) do not certify every current deployment. Requalify the affected connection from your application after changes.
 
 ## License and self-hosting
 
-The software is open source under your choice of [MIT](https://github.com/masanork/mikaki/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/masanork/mikaki/blob/main/LICENSE-APACHE). Software licensing differs from hosted-service availability and support commitments.
+The software is open source under your choice of [MIT](https://github.com/sorane-dev/mikaki/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/sorane-dev/mikaki/blob/main/LICENSE-APACHE). Software licensing differs from hosted-service availability and support commitments.
 
-The current Worker configuration uses Cloudflare Workers, D1 and R2 for Vault storage. Self-hosting requires a separate issuer, keys, databases, client registrations, monitoring and recovery arrangements. See [development setup](https://github.com/masanork/mikaki/blob/main/docs/getting-started.md) and [operational design](https://github.com/masanork/mikaki/blob/main/docs/oidc-operations.md). Starting a local example does not complete production preparation.
+The current Worker configuration uses Cloudflare Workers, D1 and R2 for Vault storage. Self-hosting requires a separate issuer, keys, databases, client registrations, monitoring and recovery arrangements. See [development setup](https://github.com/sorane-dev/mikaki/blob/main/docs/getting-started.md) and [operational design](https://github.com/sorane-dev/mikaki/blob/main/docs/oidc-operations.md). Starting a local example does not complete production preparation.
 
 ## Support and vulnerability reports
 
-Use [GitHub Issues](https://github.com/masanork/mikaki/issues) for ordinary bugs or proposals, including the target commit, environment and synthetic reproduction. Do not post accounts, private keys, invitations, OAuth callback URLs, codes/tokens or Vault contents.
+Use [GitHub Issues](https://github.com/sorane-dev/mikaki/issues) for ordinary bugs or proposals, including the target commit, environment and synthetic reproduction. Do not post accounts, private keys, invitations, OAuth callback URLs, codes/tokens or Vault contents.
 
-Use GitHub private vulnerability reporting when enabled. If unavailable, open an issue **only requesting a private reporting channel**, without vulnerability details or exploit steps. Follow [SECURITY.md](https://github.com/masanork/mikaki/blob/main/SECURITY.md).
+Use GitHub private vulnerability reporting when enabled. If unavailable, open an issue **only requesting a private reporting channel**, without vulnerability details or exploit steps. Follow [SECURITY.md](https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md).
 
 ## Read next
 

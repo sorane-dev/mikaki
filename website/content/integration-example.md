@@ -9,14 +9,14 @@ updated: 2026-10-03
 ---
 
 公開IdPへの接続をブラウザーで試す方は、[公開接続デモ](integration-demo.md)へ進めます。
-実行できる接続例として、リポジトリの[Helpdesk RP](https://github.com/masanork/mikaki/tree/main/crates/helpdesk-rp)を使います。Rust/WasmとWorkerでできた小さなアプリに、ログインと保護されたページがあります。**この例は使い捨てのローカルOPへ接続します。公開IdPへの登録済み接続や本番向けサポートサービスではありません。**
+実行できる接続例として、リポジトリの[Helpdesk RP](https://github.com/sorane-dev/mikaki/tree/main/crates/helpdesk-rp)を使います。Rust/WasmとWorkerでできた小さなアプリに、ログインと保護されたページがあります。**この例は使い捨てのローカルOPへ接続します。公開IdPへの登録済み接続や本番向けサポートサービスではありません。**
 
 ## 準備して起動する
 
-NodeとRustはリポジトリの[.node-version](https://github.com/masanork/mikaki/blob/main/.node-version)と[rust-toolchain.toml](https://github.com/masanork/mikaki/blob/main/rust-toolchain.toml)に合わせます。RustのWasm targetとwasm-packが必要です。依存ツールの準備は[開発環境の説明](https://github.com/masanork/mikaki/blob/main/docs/getting-started.md)を参照してください。
+NodeとRustはリポジトリの[.node-version](https://github.com/sorane-dev/mikaki/blob/main/.node-version)と[rust-toolchain.toml](https://github.com/sorane-dev/mikaki/blob/main/rust-toolchain.toml)に合わせます。RustのWasm targetとwasm-packが必要です。依存ツールの準備は[開発環境の説明](https://github.com/sorane-dev/mikaki/blob/main/docs/getting-started.md)を参照してください。
 
 ```sh
-git clone https://github.com/masanork/mikaki.git
+git clone https://github.com/sorane-dev/mikaki.git
 cd mikaki
 npm ci
 npm run build
@@ -41,10 +41,10 @@ Ctrl+Cで終了すると、このrunnerの鍵とデータベースを破棄し�
 
 | ソース | 確認できる処理 |
 | --- | --- |
-| [RP Worker](https://github.com/masanork/mikaki/blob/main/crates/helpdesk-rp/worker.ts) | browserに結び付けたstate/nonce、S256 PKCE、ES256 client assertion、ID Token検証、Cookieとlease、Back-Channel受信 |
-| [Rustアプリ](https://github.com/masanork/mikaki/tree/main/crates/helpdesk-rp/src) | 公開記事とticket検証 |
-| [ローカルrunner](https://github.com/masanork/mikaki/blob/main/local/runtime.ts) | 独立したOP/RP鍵、使い捨てD1、クライアントと招待の初期化 |
-| [ブラウザーテスト](https://github.com/masanork/mikaki/blob/main/local/test/helpdesk.test.ts) | 仮想パスキーでの登録・ログイン、他人のticket拒否、権限、失効、署名付きlogout通知 |
+| [RP Worker](https://github.com/sorane-dev/mikaki/blob/main/crates/helpdesk-rp/worker.ts) | browserに結び付けたstate/nonce、S256 PKCE、ES256 client assertion、ID Token検証、Cookieとlease、Back-Channel受信 |
+| [Rustアプリ](https://github.com/sorane-dev/mikaki/tree/main/crates/helpdesk-rp/src) | 公開記事とticket検証 |
+| [ローカルrunner](https://github.com/sorane-dev/mikaki/blob/main/local/runtime.ts) | 独立したOP/RP鍵、使い捨てD1、クライアントと招待の初期化 |
+| [ブラウザーテスト](https://github.com/sorane-dev/mikaki/blob/main/local/test/helpdesk.test.ts) | 仮想パスキーでの登録・ログイン、他人のticket拒否、権限、失効、署名付きlogout通知 |
 
 小さな接続例でもstateやnonceの検証、署名検証、セッション期限の処理を削りません。アプリ固有のticket機能は自分の保護されたページに置き換えられます。
 
@@ -63,7 +63,7 @@ node --test local/test/helpdesk.test.ts
 
 ローカルOPはTypeScriptの試験用アダプターで、公開環境のRust OPとは別です。特にローカルrunnerは`LOCAL_ONLY=true`でformの`/session/check`を選びますが、**公開IdPはJSON**です。ローカル設定を本番へ流用しないでください。
 
-本番接続には独自のHTTPS originとD1、登録client ID、完全一致するcallback、RP専用P-256公開JWKの管理者登録が必要です。秘密鍵はRP Workerの`RP_PRIVATE_JWK` secretに保管し、OPの鍵やDBを共有しません。RPの2つのmigration、Back-Channel受信先、運用ポリシー、障害時の挙動も確認します。[RPのREADME](https://github.com/masanork/mikaki/blob/main/crates/helpdesk-rp/README.md)に準備条件があります。
+本番接続には独自のHTTPS originとD1、登録client ID、完全一致するcallback、RP専用P-256公開JWKの管理者登録が必要です。秘密鍵はRP Workerの`RP_PRIVATE_JWK` secretに保管し、OPの鍵やDBを共有しません。RPの2つのmigration、Back-Channel受信先、運用ポリシー、障害時の挙動も確認します。[RPのREADME](https://github.com/sorane-dev/mikaki/blob/main/crates/helpdesk-rp/README.md)に準備条件があります。
 
 この例の本番公開には、スタッフ権限管理、濫用対策、ticketの保持・削除・バックアップ、監視、実端末確認が別途必要です。
 

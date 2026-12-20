@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   promote:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'masanork/mikaki'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'sorane-dev/mikaki'
     environment:
       name: production
       url: https://docs.mikaki.org
@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           test -s artifacts/mikaki-docs-rp.tar.gz
           gh attestation verify artifacts/mikaki-docs-rp.tar.gz -R "$GITHUB_REPOSITORY" \
-            --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+            --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
             --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --deny-self-hosted-runners
           tar -tzf artifacts/mikaki-docs-rp.tar.gz | grep -Fx 'artifacts/docs-promotion/bundle/worker.js'
           tar -tzf artifacts/mikaki-docs-rp.tar.gz | grep -Fx 'artifacts/docs-promotion/manifest.json'

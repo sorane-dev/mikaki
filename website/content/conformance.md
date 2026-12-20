@@ -27,7 +27,7 @@ mikakiの公開リポジトリにあるConformance試験記録の索引です。
 
 REVIEWは認証画面や未登録redirect URIの画面証跡などです。名前を返さない任意要求ではWARNINGが残り、未対応の任意scope・request object・refresh tokenなどは省略されています。架空の属性を返して成功扱いにはしていません。
 
-[実行記録](https://github.com/masanork/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md)と[モジュール・版・ビルド情報の機械可読記録](https://github.com/masanork/mikaki/blob/main/design/probes/oidf/results-2026-09-29.json)を公開しています。
+[実行記録](https://github.com/sorane-dev/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md)と[モジュール・版・ビルド情報の機械可読記録](https://github.com/sorane-dev/mikaki/blob/main/design/probes/oidf/results-2026-09-29.json)を公開しています。
 
 ## OpenID Connectのログアウト
 
@@ -38,7 +38,7 @@ REVIEWは認証画面や未登録redirect URIの画面証跡などです。名�
 | RP-Initiated Logout、11モジュール | 3 PASSED、8 REVIEW、未完了0 |
 | Back-Channel Logout | 2 PASSED：DiscoveryとRP起点の通知 |
 
-画面をローカルで確認した後も、8件の判定はREVIEWのままです。Back-Channelの成功は一つの正常な通知経路を確認したものです。fixtureと受信サーバーのホスト名の不一致を避けるため、**当該ローカル試験プロセスのみTLS証明書検証を無効化**しています。本番TLS、通知の再試行や受信側障害の全網羅を証明しません。[実行と制約の記録](https://github.com/masanork/mikaki/blob/main/docs/oidc-logout-conformance.md)を参照してください。
+画面をローカルで確認した後も、8件の判定はREVIEWのままです。Back-Channelの成功は一つの正常な通知経路を確認したものです。fixtureと受信サーバーのホスト名の不一致を避けるため、**当該ローカル試験プロセスのみTLS証明書検証を無効化**しています。本番TLS、通知の再試行や受信側障害の全網羅を証明しません。[実行と制約の記録](https://github.com/sorane-dev/mikaki/blob/main/docs/oidc-logout-conformance.md)を参照してください。
 
 ## FAPI 2.0 Security Profile
 
@@ -50,7 +50,7 @@ REVIEWは認証画面や未登録redirect URIの画面証跡などです。名�
 
 4 REVIEWはPARなしの直接認証と、再利用・期限切れ・別クライアントの参照値の画面評価です。3 SKIPPEDは追加claims指定、選択構成のRSAクライアント署名ケース、refresh tokenなどの条件付きモジュールです。初回の52件は36 PASSED・8 FAILED・3 REVIEW・3 SKIPPED・未完了2で、その後に実装修正と実行上の問題を解決して上の結果になりました。
 
-[修正と再実行を含む記録](https://github.com/masanork/mikaki/blob/main/docs/fapi2-conformance-2026-09-30.md)と[準備状況](https://github.com/masanork/mikaki/blob/main/docs/fapi2-readiness.md)があります。本番エッジTLSと独立したクライアント・リソースサーバーの検証、人による審査は別に残っています。
+[修正と再実行を含む記録](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-conformance-2026-09-30.md)と[準備状況](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-readiness.md)があります。本番エッジTLSと独立したクライアント・リソースサーバーの検証、人による審査は別に残っています。
 
 ## FIDO2 Server
 
@@ -63,7 +63,7 @@ REVIEWは認証画面や未登録redirect URIの画面証跡などです。名�
 
 通常の製品設定より広いアルゴリズム・attestationを許す試験構成です。MDSは明示的に`mds3.0`を選択し、厳密な既定設定は維持しています。ツールのES256Kケースはpendingで実行されていません。正式提出、対象版・設定の固定、MDS要件確認と相互接続試験が残っています。
 
-[認定準備と結果](https://github.com/masanork/mikaki/blob/main/docs/webauthn-certification-readiness.md)、[詳細実行記録](https://github.com/masanork/mikaki/blob/main/local/conformance/results-2026-09-28.md)、[実端末の互換性記録](https://github.com/masanork/mikaki/blob/main/docs/webauthn-device-compatibility.md)を確認できます。
+[認定準備と結果](https://github.com/sorane-dev/mikaki/blob/main/docs/webauthn-certification-readiness.md)、[詳細実行記録](https://github.com/sorane-dev/mikaki/blob/main/local/conformance/results-2026-09-28.md)、[実端末の互換性記録](https://github.com/sorane-dev/mikaki/blob/main/docs/webauthn-device-compatibility.md)を確認できます。
 
 ## OID4VCの限定的なコンポーネント試験
 
@@ -74,11 +74,11 @@ REVIEWは認証画面や未登録redirect URIの画面証跡などです。名�
 | OID4VCI issuer metadata | 1 PASSED。OWF 0.6.0のメタデータのみ |
 | OID4VP verifier選択9モジュール | 7 PASSED、2 REVIEW。`@openeudi/openid4vp` 0.12.0を使う検証コンポーネント |
 
-OID4VCIアダプターはtoken・nonce・credential endpointを公開しません。メタデータ試験の成功は発行フロー全体やDPoP対応の成功ではありません。OID4VPは合成PID、URL query、`direct_post`、`dc+sd-jwt`/ES256の限定範囲で、正常系と最小`cnf.jwk`の2件は受理の証跡を付けたREVIEWです。残る7件は署名、audience、nonce、`sd_hash`、時刻などの拒否試験です。完全なwallet/verifierプラン、HAIP、mdoc、署名付き要求は含みません。[試験対象と証跡](https://github.com/masanork/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md)を参照してください。
+OID4VCIアダプターはtoken・nonce・credential endpointを公開しません。メタデータ試験の成功は発行フロー全体やDPoP対応の成功ではありません。OID4VPは合成PID、URL query、`direct_post`、`dc+sd-jwt`/ES256の限定範囲で、正常系と最小`cnf.jwk`の2件は受理の証跡を付けたREVIEWです。残る7件は署名、audience、nonce、`sd_hash`、時刻などの拒否試験です。完全なwallet/verifierプラン、HAIP、mdoc、署名付き要求は含みません。[試験対象と証跡](https://github.com/sorane-dev/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md)を参照してください。
 
 ## 補助検証と正式認定
 
-リポジトリのCIやcomponentテスト、実端末チェックは上のConformance実行とは別です。DPoPの45 component/policyケースと11 loopback HTTPSケースなどの[補助記録](https://github.com/masanork/mikaki/blob/main/docs/fapi2-readiness.md)もありますが、公式試験の成功数には加えません。
+リポジトリのCIやcomponentテスト、実端末チェックは上のConformance実行とは別です。DPoPの45 component/policyケースと11 loopback HTTPSケースなどの[補助記録](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-readiness.md)もありますが、公式試験の成功数には加えません。
 
 正式な認定には[OpenID Foundation](https://openid.net/certification/)や[FIDO Alliance](https://fidoalliance.org/certification/functional-certification/functional-certification-servers/)の対象版・プロファイル・提出・審査条件が適用されます。新しい実装のCI成功だけでこの一覧の日付や認定状態は更新しません。再実行した構成と結果が公開記録として確認できた時に更新します。秘密鍵、トークン、生のユーザー情報を含むログは公開対象にしません。
 

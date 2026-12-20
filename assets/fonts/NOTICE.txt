@@ -75,5 +75,5 @@ https://github.com/digital-go-jp/gjs
 https://glyphwiki.org/
 https://fonts.jp/kage/
 https://www.digital.go.jp/policies/local_governments/character-specification
-https://github.com/masanork/mikaki/blob/main/scripts/build-fonts.py
-https://github.com/masanork/mikaki/blob/main/scripts/gjs-fonts.mjs
+https://github.com/sorane-dev/mikaki/blob/main/scripts/build-fonts.py
+https://github.com/sorane-dev/mikaki/blob/main/scripts/gjs-fonts.mjs

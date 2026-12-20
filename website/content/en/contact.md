@@ -12,7 +12,7 @@ Use the **dedicated GitHub issue forms** to ask about trying mikaki or connectin
 
 ## If you do not have an invitation
 
-Use the [invitation request form](https://github.com/masanork/mikaki/issues/new?template=invitation-request-en.yml). Describe what you want to try and, if known, your OS and browser. You do not need to publish your name, email or device identifiers.
+Use the [invitation request form](https://github.com/sorane-dev/mikaki/issues/new?template=invitation-request-en.yml). Describe what you want to try and, if known, your OS and browser. You do not need to publish your name, email or device identifiers.
 
 If the request can be accommodated, arrange a separate private delivery channel with an administrator. Invitation codes are not posted to public issues. After receiving a code, follow [Getting started](getting-started.md) to enroll a passkey on your own device.
 
@@ -20,7 +20,7 @@ Already invited? Open the [registration page](https://auth.mikaki.org/enroll?lan
 
 ## Developers connecting an application
 
-Use the [application integration form](https://github.com/masanork/mikaki/issues/new?template=integration-request-en.yml) with information suitable for publication:
+Use the [application integration form](https://github.com/sorane-dev/mikaki/issues/new?template=integration-request-en.yml) with information suitable for publication:
 
 - Application name and purpose, such as login or attribute retrieval.
 - Server-side Web application or native public client.
@@ -41,9 +41,9 @@ Unrestricted signup, response deadlines and activation dates are not guaranteed.
 
 ## Bugs and vulnerabilities
 
-Report ordinary bugs through [GitHub Issues](https://github.com/masanork/mikaki/issues), without invitation codes, private keys, tokens, personal information or Vault contents.
+Report ordinary bugs through [GitHub Issues](https://github.com/sorane-dev/mikaki/issues), without invitation codes, private keys, tokens, personal information or Vault contents.
 
-For vulnerabilities, follow the [private reporting procedure in SECURITY.md](https://github.com/masanork/mikaki/blob/main/SECURITY.md), rather than using invitation/integration forms. If private reporting is unavailable, a public issue should only request a private channel.
+For vulnerabilities, follow the [private reporting procedure in SECURITY.md](https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md), rather than using invitation/integration forms. If private reporting is unavailable, a public issue should only request a private channel.
 
 ## Read next
 

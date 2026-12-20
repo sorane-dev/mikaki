@@ -34,7 +34,7 @@ ID TokenのRS256対応と、client assertionの署名方式は別です。通常
 
 **サーバー側Webアプリ：** 管理者にclient ID、完全一致するHTTPSのredirect URI、公開JWKを登録してもらいます。秘密鍵はアプリのサーバーだけで保管します。Code＋S256 PKCE、state、nonce、ID Token検証とセッション確認が必要です。[アプリ連携ガイド](integration.md)がこの構成を説明します。
 
-**ネイティブアプリ：** 秘密鍵を埋め込んだWebアプリと同じ構成にしません。登録済み公開クライアントとPKCE、アプリに対応付けたコールバックを使います。Androidでの通常OIDCログインの[検証記録](https://github.com/masanork/mikaki/blob/main/docs/native-client-activation.md)がありますが、iPhone、配布版、native Vaultの同意・解錠は別の検証項目です。
+**ネイティブアプリ：** 秘密鍵を埋め込んだWebアプリと同じ構成にしません。登録済み公開クライアントとPKCE、アプリに対応付けたコールバックを使います。Androidでの通常OIDCログインの[検証記録](https://github.com/sorane-dev/mikaki/blob/main/docs/native-client-activation.md)がありますが、iPhone、配布版、native Vaultの同意・解錠は別の検証項目です。
 
 ## 対応標準と確認範囲
 

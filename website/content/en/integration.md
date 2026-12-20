@@ -92,7 +92,7 @@ The normal production scope is `openid`. Name release has separate consent, oper
 
 Registration alone does not establish interoperability. Test code exchange, invalid state/nonce/PKCE/signatures, replay, revocation, logout and OP outage from the actual application. [Implementation status](security.md) distinguishes local test evidence from certification.
 
-For the standard flow, see [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth) and the [PKCE specification](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2). mikaki-specific details are in the [RP integration guide](https://github.com/masanork/mikaki/blob/main/docs/rp-integration.md), [client registration instructions](https://github.com/masanork/mikaki/blob/main/docs/rp-client-operations.md) and [session-check contract](https://github.com/masanork/mikaki/blob/main/docs/rp-session-check.md).
+For the standard flow, see [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth) and the [PKCE specification](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2). mikaki-specific details are in the [RP integration guide](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-integration.md), [client registration instructions](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-client-operations.md) and [session-check contract](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-session-check.md).
 
 ## Read next
 

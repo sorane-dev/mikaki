@@ -111,7 +111,7 @@ async function main() {
       maxBuffer: 2_000_000,
       timeout: 60_000,
     });
-  const run = JSON.parse(gh(['api', `repos/masanork/mikaki/actions/runs/${runValue}`]));
+  const run = JSON.parse(gh(['api', `repos/sorane-dev/mikaki/actions/runs/${runValue}`]));
   assert.ok(
     run.status === 'completed' &&
       run.conclusion === 'success' &&
@@ -140,9 +140,9 @@ async function main() {
     'verify',
     join(release, 'mikaki-work-checkpoint.tar.gz'),
     '-R',
-    'masanork/mikaki',
+    'sorane-dev/mikaki',
     '--signer-workflow',
-    'masanork/mikaki/.github/workflows/supply-chain-build.yml',
+    'sorane-dev/mikaki/.github/workflows/supply-chain-build.yml',
     '--source-digest',
     run.head_sha,
     '--source-ref',
