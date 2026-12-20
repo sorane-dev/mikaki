@@ -21,7 +21,7 @@ export function passportPolicyFingerprint() {
     'jpn-2015.der',
     'jpn-2019.der',
     'jpn-2024.der',
-    'jpn-20260914.crl',
+    'jpn-20261201.crl',
   ]) {
     const bytes = readFileSync(
       new URL(`../crates/identity/src/passport/trust/${name}`, import.meta.url),

@@ -1,7 +1,7 @@
 # Japanese passport trust inputs
 
 Public certificates and complete CRL only; no holder data or private keys.
-Retrieved on 2026-10-22 JST.
+Retrieved on 2026-10-22 JST; CRL refreshed on 2026-12-20 JST.
 
 The four CSCA SHA-256 fingerprints are independently pinned to the
 [Japanese Ministry of Foreign Affairs publication](https://www.mofa.go.jp/ca/pss/page23e_000598.html)
@@ -19,14 +19,14 @@ MOFA-published pins establish this application's root-key policy.
 | jpn-2015.der | 5434b41ed095630d193572ff0fe821a1382fbc35051fd696ae66a00738145d8b |
 | jpn-2019.der | 493260e5d98322b0cf61eabcaf5fe34e182a9b82f862f8555e431a8268f984f1 |
 | jpn-2024.der | fafc46eb6f3c31767f70a65295cf8c6073ba2a46ce7ee60538342a0ed53007be |
-| jpn-20260914.crl | 0cf4994c652f1d000b6ca1d33722dee45968f6170b314340e03c622707c81755 |
+| jpn-20261201.crl | 46fe849e041a06c2671375b524fd548535a7e43448c846fb516d72f1fdd614a1 |
 
 The CRL was downloaded from the [ICAO PKD Japanese publication](https://pkddownload1.icao.int/CRLs/JPN.crl),
 linked by MOFA. It is signed by the pinned 2024 key (AKI
-`57022bac6c44f1011f1d0cb4ebc913281fd5ae07`), CRL number 99, with:
+`57022bac6c44f1011f1d0cb4ebc913281fd5ae07`), CRL number 100, with:
 
-- thisUpdate: 2026-09-14 02:16:11 UTC
-- nextUpdate: 2026-12-13 00:00:00 UTC
+- thisUpdate: 2026-12-01 02:03:18 UTC
+- nextUpdate: 2027-03-01 00:00:00 UTC
 - no revoked entries in this snapshot
 
 Both Rust and OpenSSL 3 independently verified the real root/CRL signatures.

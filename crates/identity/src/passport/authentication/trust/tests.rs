@@ -57,7 +57,7 @@ fn pinned_japan_roots_and_current_snapshot_crl_verify_including_explicit_p384() 
     }
     let roots = anchors().unwrap();
     assert_eq!(roots.len(), 4);
-    let crl = include_bytes!("../../trust/jpn-20260914.crl");
+    let crl = include_bytes!("../../trust/jpn-20261201.crl");
     let now = Crl::from_der(crl)
         .unwrap()
         .tbs_cert_list
@@ -81,7 +81,7 @@ fn pinned_japan_roots_and_current_snapshot_crl_verify_including_explicit_p384() 
 #[test]
 fn readiness_requires_current_authenticated_crls_without_a_passport_or_synthetic_anchor() {
     let policy = crate::passport::Policy::default();
-    let crl = include_bytes!("../../trust/jpn-20260914.crl");
+    let crl = include_bytes!("../../trust/jpn-20261201.crl");
     let parsed = Crl::from_der(crl).unwrap();
     let start = parsed
         .tbs_cert_list
