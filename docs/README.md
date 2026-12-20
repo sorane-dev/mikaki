@@ -23,8 +23,7 @@ The [README](../README.md) is the entry point. This index routes readers to the 
 | Review tests and coverage | [Product test coverage and CI evidence](test-quality.md) |
 | Plan security hardening and penetration testing | [Assurance plan](security-assurance-plan.md), [threat model and attack scenarios](security-threat-model.md), and [verification inventory](security-verification-inventory.md) |
 | Run security CI checks | [Scanner scope, reviewed historical findings and local commands](security-ci.md) |
-| Configure advisory static analysis | [SonarQube Cloud evaluation and setup](sonarqube-cloud.md) |
-| [SonarQube findings review](sonarqube-triage.md) | Initial findings, remediation evidence and retained protocol boundaries |
+| [SonarQube findings review](sonarqube-triage.md) | Historical findings, remediation evidence and [retirement record](sonarqube-cloud.md) |
 | Work on the code | [Development guide](contributing.md) |
 | Connect an AI agent and review remaining work | [Agent integration and local MCP](agent-integration.md) |
 

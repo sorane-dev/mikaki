@@ -6,7 +6,7 @@ This inventory records configuration and source anchors for the [security assura
 
 | Control | Source anchor | Scope to verify next |
 | --- | --- | --- |
-| SonarQube source analysis | [CI](../.github/workflows/ci.yml), [setup](sonarqube-cloud.md), [historical triage](sonarqube-triage.md) | Recheck current analysis revision, enabled rules, pending hotspots/findings and scan availability. Historical counts are not a current baseline. |
+| SonarQube source analysis (retired) | [retirement record](sonarqube-cloud.md), [historical triage](sonarqube-triage.md) | Retired on 2026-12-20 during the `sorane-dev/mikaki` transfer. Historical counts are retained for reference only. |
 | Cargo/npm/Gradle advisory job | `dependency-advisories` in [CI](../.github/workflows/ci.yml) | OSV covers all 18 tracked lockfiles; retain existing RustSec/npm checks and review exact expiring exceptions. Classify non-lockfile inputs separately. |
 | Dependency update proposals | [Dependabot](../.github/dependabot.yml) | Weekly Cargo/npm/Gradle/Actions updates are configured. Verify enabled alerts and each effective graph separately from update scheduling. |
 | WebAuthn fuzzing | [Workflow](../.github/workflows/webauthn-fuzz.yml), [targets](../fuzz/Cargo.toml), [fuzz contract](webauthn-fuzzing.md) | Four targets, weekly 30-minute campaigns and bounded manual smoke runs. A real failure canary precedes the campaigns; source/tool/limit metadata, statistics, corpus manifests and findings are retained 14 days. Corpus reuse is manually reviewed; stateful/property oracles and native/Wasm crash replay remain separate work. |
