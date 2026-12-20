@@ -18,13 +18,13 @@
     "probe:dpop": "node dpop/report.ts"
   },
   "devDependencies": {
-    "@noble/post-quantum": "0.7.1",
-    "@openeudi/openid4vp": "0.19.0",
-    "@openid4vc/oauth2": "0.10.0",
-    "@openid4vc/openid4vci": "0.10.0",
+    "@noble/post-quantum": "0.8.0",
+    "@openeudi/openid4vp": "0.21.1",
+    "@openid4vc/oauth2": "0.11.0",
+    "@openid4vc/openid4vci": "0.11.0",
     "cborg": "7.0.0",
-    "jose": "6.2.17",
-    "wrangler": "4.172.1"
+    "jose": "6.3.1",
+    "wrangler": "4.173.1"
   },
   "overrides": {
     "sharp": "0.35.5",
