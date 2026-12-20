@@ -155,7 +155,7 @@ fn advertised_freshness_cannot_override_expired_local_crls() {
     // After the pinned JPN CRL's nextUpdate, even matching policy bytes and a
     // server-advertised future deadline cannot make the source policy current.
     assert_eq!(
-        passport_policy(&metadata, 1797120001),
+        passport_policy(&metadata, 1803859201),
         Err("passport_policy_unavailable".into())
     );
 }
