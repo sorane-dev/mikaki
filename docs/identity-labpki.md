@@ -189,6 +189,35 @@ the current time. This updates source snapshots, not an installed Wallet or an
 active service; single-card operator trust remains governed separately in
 [identity-test-deployment.md](identity-test-deployment.md).
 
+### Public certificate and snapshot renewal — 2026-12-20
+
+The existing `mikaki-20261015` HAIP authorities and complete revocation registry
+were used to renew all three signing certificates (`sd-jwt`, `mdoc`, `attester`),
+issue and revoke a fresh SD-JWT validation probe, and renew both CRL snapshots.
+All three trust anchors match the previously pinned DER certificates. The new
+certificates are valid from `2026-12-20T03:25:21Z` until `2027-01-19T03:26:21Z`:
+
+- SD-JWT signer: `F6689EF6A07CE945C18FDBC49FA97C2A` (reuses existing Issuer key)
+- mdoc Document Signer: `F58546F6CE871DC1F8D2004288A26B1A` (reuses existing Issuer key)
+- Attester signer: `A31D3A6AA35BBC83D92E36A5EC63DE8E` (rotated P-256 Attester key;
+  `IDENTITY_ATTESTER_SIGNING` synchronized in GitHub `production` environment)
+- Revoked SD-JWT probe: `0595B8A6B29BB1E6C18F6FEA4DE1442A` (revoked with reason `1`)
+
+The regenerated CRLs are valid from `2026-12-20T03:26:21Z` until
+`2026-12-27T03:26:21Z`; CRL numbers increased (`1797737181219697000` for SD-JWT
+and `1797737181228181000` for mdoc), and all previous serial/date/reason records
+were retained (SD-JWT now contains `6976586E300C136F435E20E0E1102D0C`,
+`22777DB85B4FEE5A32D40FC89E05A24C`, and `0595B8A6B29BB1E6C18F6FEA4DE1442A`; mdoc
+has no revoked entries).
+
+The seven-day freshness limits remain unchanged. `IDENTITY_CREDENTIAL_CERTIFICATES`
+and `IDENTITY_HAIP_POLICY_SHA256` (`016294002eab1aabaa68c09ba273ce06665d73b522de4d36113fac1108522268`)
+in `crates/worker/wrangler.production.jsonc` were synchronized from
+`identityHaipSelection().vars`. The actual Rust checker passes Wallet/Issuer
+binding and all negative checks at the current time. This updates source
+snapshots and the protected Attester secret, not an installed Wallet or an active
+service.
+
 ## Next activation work
 
 1. Select the public CA/CRL distribution URL and protect offline CA custody.

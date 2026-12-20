@@ -24,7 +24,7 @@ mikakiを利用・導入するときに確認するサービス情報です。**
 
 ユーザー登録は招待コードが必要です。アプリの接続は管理者がクライアントを登録します。一般公開の動的クライアント登録や、セルフサービスでの本番SaaS導入を提供するものではありません。ユーザーのパスキー登録と、開発者のclient登録は別の手順です。
 
-[セキュリティ方針](https://github.com/masanork/mikaki/blob/main/SECURITY.md)はサポート対象リリースがなく、ローカル実装は実アカウント・実データを保護する用途を想定していないとしています。導入評価にはテストアカウントと合成データを使い、公開サービスを含め、失うと困る情報を預ける運用は避けてください。
+[セキュリティ方針](https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md)はサポート対象リリースがなく、ローカル実装は実アカウント・実データを保護する用途を想定していないとしています。導入評価にはテストアカウントと合成データを使い、公開サービスを含め、失うと困る情報を預ける運用は避けてください。
 
 依頼先と必要情報は[招待・アプリ連携相談](contact.md)にまとめています。
 
@@ -40,25 +40,25 @@ mikakiを利用・導入するときに確認するサービス情報です。**
 
 パスキー認証、アプリのセッション、Vaultの復号鍵は別です。Vaultでは暗号文に加えて種類や更新時刻などの運用メタデータをサーバーが保持します。開示先やダウンロードした平文から情報を回収することはできません。
 
-すべての解錠手段を失った場合の復旧、全端末互換性、保持期間や削除完了期限を包括的に保証するサービス条件は整備されていません。実データの導入前には、対象構成の保持・削除・バックアップ・復旧手順と責任分担を運用者が確定する必要があります。[Vaultの制約](vault.md)と[復旧・リリース手順](https://github.com/masanork/mikaki/blob/main/docs/release-and-recovery.md)を確認してください。
+すべての解錠手段を失った場合の復旧、全端末互換性、保持期間や削除完了期限を包括的に保証するサービス条件は整備されていません。実データの導入前には、対象構成の保持・削除・バックアップ・復旧手順と責任分担を運用者が確定する必要があります。[Vaultの制約](vault.md)と[復旧・リリース手順](https://github.com/sorane-dev/mikaki/blob/main/docs/release-and-recovery.md)を確認してください。
 
 ## バージョンと変更の確認
 
-実装、変更履歴、開発状況は[GitHubリポジトリ](https://github.com/masanork/mikaki)と[CI](https://github.com/masanork/mikaki/actions)で確認できます。mainの実装と、公開IdPで有効な版・設定は常に同じとは限りません。新機能の実装、ローカル試験、デプロイ、運用上の提供開始はそれぞれ確認します。
+実装、変更履歴、開発状況は[GitHubリポジトリ](https://github.com/sorane-dev/mikaki)と[CI](https://github.com/sorane-dev/mikaki/actions)で確認できます。mainの実装と、公開IdPで有効な版・設定は常に同じとは限りません。新機能の実装、ローカル試験、デプロイ、運用上の提供開始はそれぞれ確認します。
 
 [試験結果一覧](conformance.md)の実行日・ツール版・対象構成は、現在の全デプロイを認定するものではありません。変更後は必要な接続試験をそのアプリで再実行します。
 
 ## ライセンスとセルフホスト
 
-ソフトウェアは[MIT](https://github.com/masanork/mikaki/blob/main/LICENSE-MIT)または[Apache-2.0](https://github.com/masanork/mikaki/blob/main/LICENSE-APACHE)を選べるOSSです。ソフトウェアの利用許諾と、公開サービスの可用性・サポート契約は別です。
+ソフトウェアは[MIT](https://github.com/sorane-dev/mikaki/blob/main/LICENSE-MIT)または[Apache-2.0](https://github.com/sorane-dev/mikaki/blob/main/LICENSE-APACHE)を選べるOSSです。ソフトウェアの利用許諾と、公開サービスの可用性・サポート契約は別です。
 
-現在のWorker構成はCloudflare Workers、D1、Vault用のR2などを使います。自分で運用する場合は独立したissuer、秘密鍵、DB、client登録、監視と復旧体制が必要です。[開発環境](https://github.com/masanork/mikaki/blob/main/docs/getting-started.md)と[運用設計](https://github.com/masanork/mikaki/blob/main/docs/oidc-operations.md)を参照してください。ローカル例の起動は、本番の運用準備完了を意味しません。
+現在のWorker構成はCloudflare Workers、D1、Vault用のR2などを使います。自分で運用する場合は独立したissuer、秘密鍵、DB、client登録、監視と復旧体制が必要です。[開発環境](https://github.com/sorane-dev/mikaki/blob/main/docs/getting-started.md)と[運用設計](https://github.com/sorane-dev/mikaki/blob/main/docs/oidc-operations.md)を参照してください。ローカル例の起動は、本番の運用準備完了を意味しません。
 
 ## 問い合わせと脆弱性報告
 
-一般的な不具合や改善提案は[GitHub Issues](https://github.com/masanork/mikaki/issues)で、対象commit・環境・合成データによる再現手順を添えてください。アカウント、秘密鍵、招待コード、OAuth callback URL、codeやtoken、Vault内容を公開Issueへ貼らないでください。
+一般的な不具合や改善提案は[GitHub Issues](https://github.com/sorane-dev/mikaki/issues)で、対象commit・環境・合成データによる再現手順を添えてください。アカウント、秘密鍵、招待コード、OAuth callback URL、codeやtoken、Vault内容を公開Issueへ貼らないでください。
 
-脆弱性はGitHubのprivate vulnerability reportingが有効なら、その機能から非公開で報告します。利用できない場合は、**非公開の報告経路を求める依頼だけ**をIssueに投稿し、脆弱性の詳細や攻撃手順は掲載しません。手順は[SECURITY.md](https://github.com/masanork/mikaki/blob/main/SECURITY.md)に従います。
+脆弱性はGitHubのprivate vulnerability reportingが有効なら、その機能から非公開で報告します。利用できない場合は、**非公開の報告経路を求める依頼だけ**をIssueに投稿し、脆弱性の詳細や攻撃手順は掲載しません。手順は[SECURITY.md](https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md)に従います。
 
 ## 次に読む
 

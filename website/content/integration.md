@@ -92,7 +92,7 @@ Access TokenはUserInfo取得用であり、アプリ自身のAPI認可やセッ
 
 登録完了だけでは動作確認になりません。コード交換に加え、不正な`state`・`nonce`・PKCE・署名、再送、失効、ログアウト、OP停止時の挙動をそのアプリから検証してください。正式認定とローカルのテスト結果は[対応状況](security.md)に分けて掲載しています。
 
-標準の手順は[OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth)と[PKCE仕様](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2)を参照してください。mikakiの設定と検証の詳細は[RP連携ガイド](https://github.com/masanork/mikaki/blob/main/docs/rp-integration.md)、[クライアント登録手順](https://github.com/masanork/mikaki/blob/main/docs/rp-client-operations.md)、[セッション確認の契約](https://github.com/masanork/mikaki/blob/main/docs/rp-session-check.md)を参照してください。
+標準の手順は[OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth)と[PKCE仕様](https://www.rfc-editor.org/rfc/rfc7636.html#section-4.2)を参照してください。mikakiの設定と検証の詳細は[RP連携ガイド](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-integration.md)、[クライアント登録手順](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-client-operations.md)、[セッション確認の契約](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-session-check.md)を参照してください。
 
 ## 次に読む
 

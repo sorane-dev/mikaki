@@ -28,20 +28,20 @@ or activation is repeated by this visibility wait.
 In a clean checkout of the independently selected release commit, download the matching `attested-worker-<commit>` artifact into `artifacts/`. Set `release_commit` to that independently reviewed commit, then verify all five provenance subjects:
 
 ```sh
-gh attestation verify artifacts/release-manifest.json -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+gh attestation verify artifacts/release-manifest.json -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
   --source-digest "$release_commit" --deny-self-hosted-runners
-gh attestation verify artifacts/login-assets.json -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+gh attestation verify artifacts/login-assets.json -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
   --source-digest "$release_commit" --deny-self-hosted-runners
-gh attestation verify artifacts/mikaki-worker.tar.gz -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+gh attestation verify artifacts/mikaki-worker.tar.gz -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
   --source-digest "$release_commit" --deny-self-hosted-runners
-gh attestation verify artifacts/mikaki-userinfo-claim-worker.tar.gz -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+gh attestation verify artifacts/mikaki-userinfo-claim-worker.tar.gz -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
   --source-digest "$release_commit" --deny-self-hosted-runners
-gh attestation verify artifacts/promotion-*/upload-manifest.json -R masanork/mikaki \
-  --signer-workflow masanork/mikaki/.github/workflows/supply-chain-build.yml \
+gh attestation verify artifacts/promotion-*/upload-manifest.json -R sorane-dev/mikaki \
+  --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
   --source-digest "$release_commit" --deny-self-hosted-runners
 npm run release:verify
 promotion_dir=artifacts/promotion-REPLACE_WITH_DOWNLOADED_DIR

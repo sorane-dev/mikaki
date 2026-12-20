@@ -22,7 +22,7 @@ Owner Vaultでは、名前やノートを暗号化して保存する仕組みを
 
 サーバーには暗号文と、項目の種類・更新時刻など運用上のメタデータを保存します。相手への共有を承認した場合は、選んだデータを復号できる相手が増えます。ダウンロードした平文ファイルや、相手に渡した内容をあとから回収することはできません。
 
-[Vaultの使い方](vault.md)で保存・共有・移行の制約を確認してください。すべての解錠手段を失った場合の復旧や、すべての実端末での互換性は保証していません。設計は[Vaultの説明](https://github.com/masanork/mikaki/blob/main/docs/personal-vault.md)に公開しています。
+[Vaultの使い方](vault.md)で保存・共有・移行の制約を確認してください。すべての解錠手段を失った場合の復旧や、すべての実端末での互換性は保証していません。設計は[Vaultの説明](https://github.com/sorane-dev/mikaki/blob/main/docs/personal-vault.md)に公開しています。
 
 ## OpenID・FAPI・FIDOが扱う範囲
 
@@ -38,11 +38,11 @@ Owner Vaultでは、名前やノートを暗号化して保存する仕組みを
 
 以下は日付と構成を限定した開発・ローカル試験の記録です。現在の本番環境を同じ認定プロファイルで検証した結果ではありません。
 
-**OpenID Connect — 2026年9月29日：** 分離したConformance環境でConfig OPはPASSED、Basic OPは22 PASSED・4 REVIEW・8 SKIPPED・1 WARNING・0 FAILEDでした。HTTPSとChromiumの仮想パスキーを使った試験です。[OIDCの試験範囲と記録](https://github.com/masanork/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md)を参照してください。
+**OpenID Connect — 2026年9月29日：** 分離したConformance環境でConfig OPはPASSED、Basic OPは22 PASSED・4 REVIEW・8 SKIPPED・1 WARNING・0 FAILEDでした。HTTPSとChromiumの仮想パスキーを使った試験です。[OIDCの試験範囲と記録](https://github.com/sorane-dev/mikaki/blob/main/docs/oidf-conformance-2026-09-29.md)を参照してください。
 
-**FAPI 2.0 — 2026年9月30日：** 分離したFinal ASの選択プロファイルで、52モジュール中45 PASSED・4 REVIEW・3 SKIPPED・0 FAILED・未完了0でした。クライアントの鍵認証、認証要求を事前に送るPAR、トークンを送信者の鍵に結び付けるDPoPを使っています。人によるレビュー、本番エッジのTLS、独立したクライアントとリソースサーバーの検証は別に残っています。[FAPIの試験記録](https://github.com/masanork/mikaki/blob/main/docs/fapi2-conformance-2026-09-30.md)と[対応状況の詳細](https://github.com/masanork/mikaki/blob/main/docs/fapi2-readiness.md)を参照してください。
+**FAPI 2.0 — 2026年9月30日：** 分離したFinal ASの選択プロファイルで、52モジュール中45 PASSED・4 REVIEW・3 SKIPPED・0 FAILED・未完了0でした。クライアントの鍵認証、認証要求を事前に送るPAR、トークンを送信者の鍵に結び付けるDPoPを使っています。人によるレビュー、本番エッジのTLS、独立したクライアントとリソースサーバーの検証は別に残っています。[FAPIの試験記録](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-conformance-2026-09-30.md)と[対応状況の詳細](https://github.com/sorane-dev/mikaki/blob/main/docs/fapi2-readiness.md)を参照してください。
 
-**FIDO2 Server — 2026年9月29日：** Tools 1.9.2を使った開発試験では、分離したnativeアダプターとWasmアダプターで、それぞれ167成功・0失敗でした。製品の通常設定より広いアルゴリズム・attestationを扱う試験用構成で、正式提出用の結果ではありません。MDSは`mds3.0`を選択し、ツールのES256Kケースはpendingで未実行でした。[認定準備と検証範囲](https://github.com/masanork/mikaki/blob/main/docs/webauthn-certification-readiness.md)を参照してください。
+**FIDO2 Server — 2026年9月29日：** Tools 1.9.2を使った開発試験では、分離したnativeアダプターとWasmアダプターで、それぞれ167成功・0失敗でした。製品の通常設定より広いアルゴリズム・attestationを扱う試験用構成で、正式提出用の結果ではありません。MDSは`mds3.0`を選択し、ツールのES256Kケースはpendingで未実行でした。[認定準備と検証範囲](https://github.com/sorane-dev/mikaki/blob/main/docs/webauthn-certification-readiness.md)を参照してください。
 
 [試験結果一覧](conformance.md)にはログアウトとOID4VCの限定試験も含め、ツール版、結果の内訳、未検証範囲を掲載しています。公開環境の機能は[仕様・対応標準](specifications.md)で確認できます。
 
@@ -52,7 +52,7 @@ Owner Vaultでは、名前やノートを暗号化して保存する仕組みを
 
 FAPIの残るレビューは、PARなしの認証要求と、再利用・期限切れ・別クライアントの参照値を扱うケースです。省略された任意機能には、追加のclaims指定やrefresh tokenなどがあります。個別のアプリがそれらを必要とする場合は、対応と検証を追加する必要があります。
 
-仮想パスキーや試験用アダプターの結果を、すべての実端末の動作保証へ広げることはできません。[端末互換性の記録](https://github.com/masanork/mikaki/blob/main/docs/webauthn-device-compatibility.md)には、確認できた操作と未検証のOS・ブラウザ・認証器を分けて記載しています。FIDO2の認定準備にも、提出対象の版・設定の固定、MDS要件の確認、相互接続試験などが残ります。
+仮想パスキーや試験用アダプターの結果を、すべての実端末の動作保証へ広げることはできません。[端末互換性の記録](https://github.com/sorane-dev/mikaki/blob/main/docs/webauthn-device-compatibility.md)には、確認できた操作と未検証のOS・ブラウザ・認証器を分けて記載しています。FIDO2の認定準備にも、提出対象の版・設定の固定、MDS要件の確認、相互接続試験などが残ります。
 
 ## 認定制度の確認先
 
@@ -67,7 +67,7 @@ FIDO Allianceの[FIDO2 Server認定](https://fidoalliance.org/certification/func
 3. アプリ連携では、登録したコールバック、セッション確認、失効、ログアウト、OP停止時の挙動をそのアプリから検証します。
 4. 認定が利用条件になっている場合は、必要な製品・版・プロファイルの正式認定を確認します。このページの開発試験だけで要件を満たすとは判断しないでください。
 
-実装と課題は[ソースコード](https://github.com/masanork/mikaki)と[セッションの制約](https://github.com/masanork/mikaki/blob/main/docs/session-lifecycle.md)を参照してください。
+実装と課題は[ソースコード](https://github.com/sorane-dev/mikaki)と[セッションの制約](https://github.com/sorane-dev/mikaki/blob/main/docs/session-lifecycle.md)を参照してください。
 
 ## 次に読む
 

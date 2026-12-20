@@ -46,7 +46,7 @@ No. Conformance evidence is published, but test results and formal certification
 
 ## Where can I find known issues?
 
-The [source code and documentation](https://github.com/masanork/mikaki) are public, with known work recorded in [Issues](https://github.com/masanork/mikaki/issues). Do not include invitation codes, login codes, tokens or personal data in public reports.
+The [source code and documentation](https://github.com/sorane-dev/mikaki) are public, with known work recorded in [Issues](https://github.com/sorane-dev/mikaki/issues). Do not include invitation codes, login codes, tokens or personal data in public reports.
 
 ## Read next
 

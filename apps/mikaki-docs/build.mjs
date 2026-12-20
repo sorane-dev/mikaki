@@ -56,7 +56,7 @@ for (const lang of ['ja', 'en']) {
     .join('');
   const header = (slug) =>
     `<a class="skip-link" href="#main-content">${ja ? '本文へ移動' : 'Skip to content'}</a><header class="site-header"><div class="header-inner"><a class="brand" href="${route('index', lang)}">mikaki Docs</a><nav class="primary-nav" aria-label="${ja ? '主要メニュー' : 'Main navigation'}">${destinations}</nav><div class="header-tools"><a class="language-link" href="${route(slug, other)}" lang="${other}">${ja ? 'English' : '日本語'}</a><a class="button button-small button-outline" href="/session?lang=${lang}">${ja ? 'ログイン状態' : 'Login state'}</a></div></div></header>`;
-  const footer = `<footer class="site-footer"><div class="footer-inner"><a href="https://mikaki.org/${prefix}">${ja ? 'mikakiの公式サイト' : 'mikaki official website'}</a><a href="https://mikaki.org/${prefix}contact">${ja ? '相談する' : 'Contact'}</a><a href="https://github.com/masanork/mikaki/tree/main/apps/mikaki-docs">GitHub</a></div></footer>`;
+  const footer = `<footer class="site-footer"><div class="footer-inner"><a href="https://mikaki.org/${prefix}">${ja ? 'mikakiの公式サイト' : 'mikaki official website'}</a><a href="https://mikaki.org/${prefix}contact">${ja ? '相談する' : 'Contact'}</a><a href="https://github.com/sorane-dev/mikaki/tree/main/apps/mikaki-docs">GitHub</a></div></footer>`;
   const label = (slug) => escape(guides.find((page) => page.slug === slug).labels[lang]);
   const cards = navigation
     .map(

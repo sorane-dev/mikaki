@@ -58,7 +58,7 @@ export async function deployDocsProduction(root = fileURLToPath(new URL('../', i
   assert.ok(source.clean, 'Docs promotion requires clean source');
   assert.equal(process.env.GITHUB_EVENT_NAME, 'push');
   assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
-  assert.equal(process.env.GITHUB_REPOSITORY, 'masanork/mikaki');
+  assert.equal(process.env.GITHUB_REPOSITORY, 'sorane-dev/mikaki');
   assert.equal(source.commit, process.env.GITHUB_SHA);
   const output = process.env.GITHUB_OUTPUT;
   assert.ok(output, 'Docs promotion requires a workflow output file');

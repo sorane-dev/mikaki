@@ -197,7 +197,7 @@ function passportFixture() {
     credential_metadata: { claims: passportFields.map((name) => ({ path: [name] })) },
     passport_evidence_policy: {
       fingerprint: passportPolicyFingerprint(),
-      valid_until: 1797120000, // Pinned JPN CRL: 2026-12-13T00:00:00Z.
+      valid_until: 1803859200, // Pinned JPN CRL: 2027-03-01T00:00:00Z.
     },
   };
   result.documents.set(url, JSON.stringify(metadata));

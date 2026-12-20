@@ -4,5 +4,5 @@ contact_links:
     url: https://mikaki.org/contact
     about: Read the request process before posting.
   - name: Security reporting
-    url: https://github.com/masanork/mikaki/blob/main/SECURITY.md
+    url: https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md
     about: Follow the private vulnerability reporting instructions.

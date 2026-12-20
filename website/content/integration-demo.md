@@ -42,7 +42,7 @@ Docs RPは専用Worker、HTTPS origin、D1、RP専用ES256鍵、完全一致す�
 | 確認項目                                             | 範囲                                                                                                                                 |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | PKCE・state・nonce・ID Token署名・issuer / audience  | 既存RP実装とローカル統合テスト                                                                                                       |
-| パスキーログイン、再確認、RPログアウト、失効後の拒否 | [Docs RPのブラウザーテスト](https://github.com/masanork/mikaki/blob/main/local/test/docs-rp.test.ts)。使い捨てローカルOPと仮想認証器 |
+| パスキーログイン、再確認、RPログアウト、失効後の拒否 | [Docs RPのブラウザーテスト](https://github.com/sorane-dev/mikaki/blob/main/local/test/docs-rp.test.ts)。使い捨てローカルOPと仮想認証器 |
 | 公開IdPへのクライアント登録                          | デモ専用の公開鍵・callback・Back-Channel受信先を管理者手順で登録                                                                     |
 | 公開環境でのパスキー往復と実通知の到達               | 本人操作を伴う試験。登録やローカルの成功だけでは確認済みとしない                                                                     |
 

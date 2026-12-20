@@ -73,7 +73,7 @@ async function main() {
   assert.equal(packet.source.source_id, 'mikaki-code-snapshot');
   assert.equal(packet.source.repo_name, 'mikaki-work-source');
   const run = JSON.parse(
-    execFileSync('gh', ['api', `repos/masanork/mikaki/actions/runs/${runId}`], {
+    execFileSync('gh', ['api', `repos/sorane-dev/mikaki/actions/runs/${runId}`], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

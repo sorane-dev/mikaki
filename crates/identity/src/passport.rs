@@ -99,7 +99,7 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
-            crls: vec![include_bytes!("passport/trust/jpn-20260914.crl").to_vec()],
+            crls: vec![include_bytes!("passport/trust/jpn-20261201.crl").to_vec()],
         }
     }
 }

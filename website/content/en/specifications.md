@@ -34,7 +34,7 @@ RS256 ID Token support does not imply RS256 client assertions. Normal server-sid
 
 **Server-side Web application:** Ask an administrator to register the client ID, exact HTTPS redirect URI and public JWK. Keep the private key on the application server. Use Code with S256 PKCE, state, nonce, ID Token validation and session checks. The [integration guide](integration.md) covers this profile.
 
-**Native application:** Use a registered public client, PKCE and an application-associated callback. Do not embed a server private key. [Android ordinary OIDC login evidence](https://github.com/masanork/mikaki/blob/main/docs/native-client-activation.md) exists; iPhone, distribution readiness and native Vault consent/unlocking remain separate qualification work.
+**Native application:** Use a registered public client, PKCE and an application-associated callback. Do not embed a server private key. [Android ordinary OIDC login evidence](https://github.com/sorane-dev/mikaki/blob/main/docs/native-client-activation.md) exists; iPhone, distribution readiness and native Vault consent/unlocking remain separate qualification work.
 
 ## Standards and scope
 

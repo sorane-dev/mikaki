@@ -113,7 +113,7 @@ RP自身のCookieを消すだけの操作と、OPのSSO終了は別です。RP�
 
 ## 契約の詳細と変更の確認
 
-要求と応答の説明は[RP連携契約](https://github.com/masanork/mikaki/blob/main/docs/rp-integration.md)、[session/check](https://github.com/masanork/mikaki/blob/main/docs/rp-session-check.md)、[UserInfo](https://github.com/masanork/mikaki/blob/main/docs/oidc-access-token-and-userinfo.md)、[現在のtokenエラー実装](https://github.com/masanork/mikaki/blob/main/crates/worker/src/lib.rs)に基づきます。標準全体は[OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html)を確認してください。実験段階のため、接続時に公開Discovery、対象commitと運用設定を確認します。
+要求と応答の説明は[RP連携契約](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-integration.md)、[session/check](https://github.com/sorane-dev/mikaki/blob/main/docs/rp-session-check.md)、[UserInfo](https://github.com/sorane-dev/mikaki/blob/main/docs/oidc-access-token-and-userinfo.md)、[現在のtokenエラー実装](https://github.com/sorane-dev/mikaki/blob/main/crates/worker/src/lib.rs)に基づきます。標準全体は[OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html)を確認してください。実験段階のため、接続時に公開Discovery、対象commitと運用設定を確認します。
 
 ## 次に読む
 

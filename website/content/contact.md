@@ -12,7 +12,7 @@ mikakiを試したい方、アプリへの接続を検討する方の相談先�
 
 ## 招待コードを持っていない方
 
-[招待の相談フォーム](https://github.com/masanork/mikaki/issues/new?template=invitation-request-ja.yml)で、試したいことと、分かればOS・ブラウザーの種類を知らせてください。氏名、メールアドレス、端末IDなどを公開する必要はありません。
+[招待の相談フォーム](https://github.com/sorane-dev/mikaki/issues/new?template=invitation-request-ja.yml)で、試したいことと、分かればOS・ブラウザーの種類を知らせてください。氏名、メールアドレス、端末IDなどを公開する必要はありません。
 
 対応可能な場合は、管理者と非公開の受け渡し経路を調整して招待コードを受け取ります。招待コードは公開Issueに投稿しません。コードを受け取ってから、[はじめ方](getting-started.md)に沿って本人の端末でパスキーを登録します。
 
@@ -20,7 +20,7 @@ mikakiを試したい方、アプリへの接続を検討する方の相談先�
 
 ## 自分のアプリを接続したい開発者
 
-[アプリ連携の相談フォーム](https://github.com/masanork/mikaki/issues/new?template=integration-request-ja.yml)に、次の公開できる情報を記入します。
+[アプリ連携の相談フォーム](https://github.com/sorane-dev/mikaki/issues/new?template=integration-request-ja.yml)に、次の公開できる情報を記入します。
 
 - アプリ名と、ログイン・属性取得など連携の目的。
 - サーバー側Webアプリか、ネイティブ公開クライアントか。
@@ -41,9 +41,9 @@ callbackは設定としてのURLです。ログイン中に発行されたcode�
 
 ## 不具合と脆弱性の報告
 
-一般的な不具合は[GitHub Issues](https://github.com/masanork/mikaki/issues)で報告できます。招待コード、秘密鍵、token、個人データ、Vault内容を貼らないでください。
+一般的な不具合は[GitHub Issues](https://github.com/sorane-dev/mikaki/issues)で報告できます。招待コード、秘密鍵、token、個人データ、Vault内容を貼らないでください。
 
-脆弱性は招待・連携相談フォームではなく、[SECURITY.mdの非公開報告手順](https://github.com/masanork/mikaki/blob/main/SECURITY.md)に従います。非公開報告が利用できない場合は、公開Issueに非公開の経路を求める依頼だけを投稿します。
+脆弱性は招待・連携相談フォームではなく、[SECURITY.mdの非公開報告手順](https://github.com/sorane-dev/mikaki/blob/main/SECURITY.md)に従います。非公開報告が利用できない場合は、公開Issueに非公開の経路を求める依頼だけを投稿します。
 
 ## 次に読む
 

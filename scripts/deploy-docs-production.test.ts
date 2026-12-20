@@ -21,7 +21,7 @@ test('Docs promotion reports an unverified or superseded release as undeployed',
     GIT_COMMITTER_EMAIL: 'docs-fixture@example.invalid',
     GITHUB_EVENT_NAME: 'push',
     GITHUB_REF: 'refs/heads/main',
-    GITHUB_REPOSITORY: 'masanork/mikaki',
+    GITHUB_REPOSITORY: 'sorane-dev/mikaki',
     GITHUB_OUTPUT: output,
   };
   for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'CLOUDFLARE_API_TOKEN'])
