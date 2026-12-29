@@ -19,8 +19,7 @@ use rsa::{
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::Sha256;
-use signature::Verifier as _;
-use signature_legacy::{Error, Signer, Verifier};
+use signature::{Error, Signer, Verifier};
 use std::sync::OnceLock;
 use wasm_bindgen::prelude::wasm_bindgen;
 
