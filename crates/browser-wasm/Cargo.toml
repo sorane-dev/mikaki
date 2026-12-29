@@ -21,7 +21,7 @@ base64.workspace = true
 ciborium.workspace = true
 p256.workspace = true
 sha2.workspace = true
-tiny_http = "=0.12.0"
+tiny_http = "=0.12.2"
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
 [lints]
 workspace = true
