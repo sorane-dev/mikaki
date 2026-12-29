@@ -218,6 +218,28 @@ binding and all negative checks at the current time. This updates source
 snapshots and the protected Attester secret, not an installed Wallet or an active
 service.
 
+### Public snapshot renewal — 2026-12-30
+
+The existing `mikaki-20261015` HAIP authorities and complete revocation registry
+were used to renew the SD-JWT and mdoc CRLs. Their selected roots match the
+previously pinned DER certificates and `registry.db` bytes are unchanged. The
+new CRLs are valid from `2026-12-29T22:03:38Z` until `2027-01-05T22:03:38Z`; CRL
+numbers increased (`1798581818258920000` for SD-JWT and `1798581818271848000`
+for mdoc), and all previous serial/date/reason records were retained (SD-JWT
+retains `6976586E300C136F435E20E0E1102D0C`, `22777DB85B4FEE5A32D40FC89E05A24C`,
+and `0595B8A6B29BB1E6C18F6FEA4DE1442A`; mdoc has no revoked entries).
+
+Only the five CRL arrays were replaced in the public bundle. All certificates,
+keys, anchors and seven-day freshness limits remain unchanged.
+`IDENTITY_CREDENTIAL_CERTIFICATES` and `IDENTITY_HAIP_POLICY_SHA256`
+(`43a83df41bc12b6f615cc6961e85eadc3d862a982cfb2243611501fba6bcdd31`) in
+`crates/worker/wrangler.production.jsonc` were synchronized from
+`identityHaipSelection().vars`. The actual Rust checker passes Wallet/Issuer
+binding and all negative checks at the current time. This updates source
+snapshots, not an installed Wallet or an active service; single-card operator
+trust remains governed separately in
+[identity-test-deployment.md](identity-test-deployment.md).
+
 ## Next activation work
 
 1. Select the public CA/CRL distribution URL and protect offline CA custody.
