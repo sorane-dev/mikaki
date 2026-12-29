@@ -1,9 +1,9 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 z.config({ jitless: true });
-const id = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/),
-  revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
-const git = z.string().regex(/^[a-f0-9]{40}$/),
-  digest = z.string().regex(/^[a-f0-9]{64}$/);
+const id = z.string().check(z.regex(/^[A-Za-z0-9_.:-]{1,128}$/)),
+  revision = z.int().check(z.minimum(1), z.maximum(Number.MAX_SAFE_INTEGER));
+const git = z.string().check(z.regex(/^[a-f0-9]{40}$/)),
+  digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 export function comparePaths(a: string, b: string) {
   const aa = new TextEncoder().encode(a),
     bb = new TextEncoder().encode(b);
@@ -12,12 +12,11 @@ export function comparePaths(a: string, b: string) {
   }
   return aa.length - bb.length;
 }
-const file = z.strictObject({
-  path: z
-    .string()
-    .min(1)
-    .max(256)
-    .refine(
+export const sourceFileSchema = z.strictObject({
+  path: z.string().check(
+    z.minLength(1),
+    z.maxLength(256),
+    z.refine(
       (p) =>
         new TextEncoder().encode(p).length <= 256 &&
         !/[\\\x00-\x1f\x7f]/u.test(p) &&
@@ -27,54 +26,61 @@ const file = z.strictObject({
             (s) => s.length > 0 && s !== '.' && s !== '..' && !s.toLowerCase().startsWith('.git'),
           ),
     ),
+  ),
   blob: git,
   mode: z.enum(['100644', '100755']),
-  bytes: z.number().int().min(0).max(16384),
+  bytes: z.int().check(z.minimum(0), z.maximum(16384)),
   sha256: digest,
 });
-const code = z.strictObject({
-  commits: z.number().int().min(1).max(4096),
+export const sourceCodeSchema = z.strictObject({
+  commits: z.int().check(z.minimum(1), z.maximum(4096)),
   history_digest: digest,
-  objects: z.number().int().min(1).max(65536),
-  object_bytes: z.number().int().min(0).max(67108864),
-  head_files: z.number().int().min(0).max(8192),
+  objects: z.int().check(z.minimum(1), z.maximum(65536)),
+  object_bytes: z.int().check(z.minimum(0), z.maximum(67108864)),
+  head_files: z.int().check(z.minimum(0), z.maximum(8192)),
 });
 export const sourceSchema = z
   .strictObject({
     source_id: id,
     source_revision: revision,
     role: z.enum(['code', 'personal', 'project']),
-    label: z.string().min(1).max(160),
+    label: z.string().check(z.minLength(1), z.maxLength(160)),
     commit: git,
     tree: git,
-    files: z.array(file).max(64),
-    code: code.nullable(),
+    files: z.array(sourceFileSchema).check(z.maxLength(64)),
+    code: z.nullable(sourceCodeSchema),
   })
-  .superRefine((s, ctx) => {
-    if (
-      (s.role === 'code' ? !s.code || s.files.length !== 0 : s.code !== null || !s.files.length) ||
-      s.files.some((f, i) => i > 0 && comparePaths(s.files[i - 1]!.path, f.path) >= 0) ||
-      (s.code && s.code.objects < s.code.commits)
-    )
-      ctx.addIssue({ code: 'custom', message: 'Invalid source metadata' });
-  });
-export const ownedSourceSchema = sourceSchema.safeExtend({ access_revision: revision });
+  .check(
+    z.superRefine((s, ctx) => {
+      if (
+        (s.role === 'code'
+          ? !s.code || s.files.length !== 0
+          : s.code !== null || !s.files.length) ||
+        s.files.some((f, i) => i > 0 && comparePaths(s.files[i - 1]!.path, f.path) >= 0) ||
+        (s.code && s.code.objects < s.code.commits)
+      )
+        ctx.addIssue({ code: 'custom', message: 'Invalid source metadata' });
+    }),
+  );
+export const ownedSourceSchema = z.safeExtend(sourceSchema, { access_revision: revision });
 export type OwnedSource = z.infer<typeof ownedSourceSchema>;
 const pageSchema = z.strictObject({
   format_version: z.literal(1),
-  checked_at: z.number().int().min(1),
+  checked_at: z.int().check(z.minimum(1)),
   record: z.strictObject({
-    sources: z.array(ownedSourceSchema).max(10),
-    next_after: id.nullable(),
+    sources: z.array(ownedSourceSchema).check(z.maxLength(10)),
+    next_after: z.nullable(id),
   }),
 });
 const readSchema = z.strictObject({
   format_version: z.literal(1),
-  checked_at: z.number().int().min(1),
+  checked_at: z.int().check(z.minimum(1)),
   record: z.strictObject({
     source: sourceSchema,
     access_revision: revision,
-    files: z.array(file.extend({ content: z.string().max(16384) })).max(32),
+    files: z
+      .array(z.extend(sourceFileSchema, { content: z.string().check(z.maxLength(16384)) }))
+      .check(z.maxLength(32)),
   }),
 });
 export type SourceRead = z.infer<typeof readSchema>['record'];

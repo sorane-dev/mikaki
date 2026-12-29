@@ -1,56 +1,56 @@
 /** Native owner projections are display evidence, never permission. */
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import {
-  sourceSchema,
+  sourceFileSchema,
+  sourceCodeSchema,
   SourceError,
   sourceHttpPort,
   type SourceRead,
   type OwnedSource,
 } from './work-source-view.ts';
 z.config({ jitless: true });
-const id = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const git = z.string().regex(/^[a-f0-9]{40}$/);
-const time = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const destination = z
-  .object({
-    namespace: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/),
-    name: z.string().regex(/^wk-[a-f0-9]{32}-(?:code|snapshot)$/),
-    repository_id: id.nullable(),
-  })
-  .strict();
+const id = z.string().check(z.regex(/^[A-Za-z0-9_.:-]{1,128}$/));
+const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
+const git = z.string().check(z.regex(/^[a-f0-9]{40}$/));
+const time = z.int().check(z.positive(), z.maximum(Number.MAX_SAFE_INTEGER));
+const revision = z.int().check(z.positive(), z.maximum(Number.MAX_SAFE_INTEGER));
+const destination = z.strictObject({
+  namespace: z.string().check(z.regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/)),
+  name: z.string().check(z.regex(/^wk-[a-f0-9]{32}-(?:code|snapshot)$/)),
+  repository_id: z.nullable(id),
+});
 export const workPreparationSchema = z
-  .object({
+  .strictObject({
     id,
     digest,
     disclosure_digest: digest,
-    destination_digest: digest.nullable(),
+    destination_digest: z.nullable(digest),
     task_repository: id,
     snapshot_repository: id,
     state: z.enum(['reserved', 'dispatched', 'verified', 'cleanup_pending', 'cleaned']),
-    revision: z.number().int().min(1).max(5),
+    revision: z.int().check(z.minimum(1), z.maximum(5)),
     expires_at: time,
     current_authority: z.boolean(),
     materialized: z.boolean(),
     task: destination,
     snapshot: destination,
   })
-  .strict()
-  .superRefine((p, ctx) => {
-    const known = p.task.repository_id !== null && p.snapshot.repository_id !== null;
-    if (
-      (p.task.repository_id === null) !== (p.snapshot.repository_id === null) ||
-      (p.destination_digest !== null) !== known ||
-      (known && p.task.repository_id === p.snapshot.repository_id) ||
-      (known && ['reserved', 'dispatched'].includes(p.state)) ||
-      (p.state === 'verified' && !known) ||
-      (p.materialized && !known) ||
-      (p.current_authority && (p.state !== 'verified' || !p.materialized || !known))
-    ) {
-      ctx.addIssue({ code: 'custom', message: 'Invalid preparation projection' });
-    }
-  });
+  .check(
+    z.superRefine((p, ctx) => {
+      const known = p.task.repository_id !== null && p.snapshot.repository_id !== null;
+      if (
+        (p.task.repository_id === null) !== (p.snapshot.repository_id === null) ||
+        (p.destination_digest !== null) !== known ||
+        (known && p.task.repository_id === p.snapshot.repository_id) ||
+        (known && ['reserved', 'dispatched'].includes(p.state)) ||
+        (p.state === 'verified' && !known) ||
+        (p.materialized && !known) ||
+        (p.current_authority && (p.state !== 'verified' || !p.materialized || !known))
+      ) {
+        ctx.addIssue({ code: 'custom', message: 'Invalid preparation projection' });
+      }
+    }),
+  );
 export type WorkPreparation = z.infer<typeof workPreparationSchema>;
 
 const contextSchema = z.strictObject({
@@ -59,25 +59,26 @@ const contextSchema = z.strictObject({
   tree: git,
   files: z
     .array(
-      sourceSchema.shape.files.element.safeExtend({ snapshot_path: z.string().min(1).max(512) }),
+      z.safeExtend(sourceFileSchema, {
+        snapshot_path: z.string().check(z.minLength(1), z.maxLength(512)),
+      }),
     )
-    .min(1)
-    .max(32),
+    .check(z.minLength(1), z.maxLength(32)),
 });
 export const disclosureSchema = z
   .strictObject({
     format_version: z.literal(2),
     owner: id,
-    owner_epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    owner_epoch: z.int().check(z.nonnegative(), z.maximum(Number.MAX_SAFE_INTEGER)),
     policy_revision: revision,
     policy_projection: digest,
     recipient: id,
     workload: id,
     expires_at: time,
-    code: sourceSchema.shape.code.unwrap().safeExtend({ repository: id, commit: git, tree: git }),
-    contexts: z.array(contextSchema).max(4),
+    code: z.safeExtend(sourceCodeSchema, { repository: id, commit: git, tree: git }),
+    contexts: z.array(contextSchema).check(z.maxLength(4)),
     snapshot: z.strictObject({ repository: id, commit: git, tree: git }),
-    selected_bytes: z.number().int().nonnegative().max(131072),
+    selected_bytes: z.int().check(z.nonnegative(), z.maximum(131072)),
     registered_sources: z
       .array(
         z.strictObject({
@@ -87,26 +88,27 @@ export const disclosureSchema = z
           role: z.enum(['code', 'personal', 'project']),
         }),
       )
-      .min(1)
-      .max(5),
+      .check(z.minLength(1), z.maxLength(5)),
   })
-  .superRefine((d, ctx) => {
-    const ids = [d.code.repository, ...d.contexts.map((c) => c.repository)];
-    const files = d.contexts.flatMap((c) => c.files);
-    if (
-      ids.length !== d.registered_sources.length ||
-      new Set(ids).size !== ids.length ||
-      d.registered_sources.some(
-        (s, i) => s.source_id !== ids[i] || (i === 0 ? s.role !== 'code' : s.role === 'code'),
-      ) ||
-      files.length > 32 ||
-      files.reduce((n, f) => n + f.bytes, 0) !== d.selected_bytes ||
-      new Set(files.map((f) => f.snapshot_path)).size !== files.length ||
-      d.contexts.some((c) => new Set(c.files.map((f) => f.path)).size !== c.files.length)
-    ) {
-      ctx.addIssue({ code: 'custom', message: 'Invalid disclosure projection' });
-    }
-  });
+  .check(
+    z.superRefine((d, ctx) => {
+      const ids = [d.code.repository, ...d.contexts.map((c) => c.repository)];
+      const files = d.contexts.flatMap((c) => c.files);
+      if (
+        ids.length !== d.registered_sources.length ||
+        new Set(ids).size !== ids.length ||
+        d.registered_sources.some(
+          (s, i) => s.source_id !== ids[i] || (i === 0 ? s.role !== 'code' : s.role === 'code'),
+        ) ||
+        files.length > 32 ||
+        files.reduce((n, f) => n + f.bytes, 0) !== d.selected_bytes ||
+        new Set(files.map((f) => f.snapshot_path)).size !== files.length ||
+        d.contexts.some((c) => new Set(c.files.map((f) => f.path)).size !== c.files.length)
+      ) {
+        ctx.addIssue({ code: 'custom', message: 'Invalid disclosure projection' });
+      }
+    }),
+  );
 export type WorkDisclosure = z.infer<typeof disclosureSchema>;
 export type WorkDisclosureRecord = {
   kind: 'disclosure';
@@ -114,7 +116,7 @@ export type WorkDisclosureRecord = {
   manifest: WorkDisclosure;
   current_sources: true;
 };
-const envelope = <S extends z.ZodType>(record: S) =>
+const envelope = <S extends z.ZodMiniType>(record: S) =>
   z.strictObject({ format_version: z.literal(1), checked_at: time, record });
 const copySchema = z.strictObject({
   review_digest: digest,
@@ -126,7 +128,7 @@ const copySchema = z.strictObject({
     preparation_revision: z.literal(1),
     disclosure_digest: digest,
     operator: z.literal('Cloudflare Artifacts'),
-    artifacts_account: z.string().regex(/^[a-f0-9]{32}$/),
+    artifacts_account: z.string().check(z.regex(/^[a-f0-9]{32}$/)),
     expires_at: time,
   }),
   status: z.enum(['unconfirmed', 'approved', 'withdrawn']),
@@ -149,12 +151,12 @@ function copyMatches(p: WorkPreparation, c: CopyReview) {
 const pageSchema = z.strictObject({
   format_version: z.literal(1),
   checked_at: time,
-  preparations: z.array(workPreparationSchema).max(20),
-  next_after: id.nullable(),
+  preparations: z.array(workPreparationSchema).check(z.maxLength(20)),
+  next_after: z.nullable(id),
 });
 
 // Bound response bytes before parsing, including a missing/false Content-Length.
-async function checked<S extends z.ZodType>(
+async function checked<S extends z.ZodMiniType>(
   response: Response,
   schema: S,
   signal: AbortSignal,
@@ -201,7 +203,7 @@ async function checked<S extends z.ZodType>(
   }
 }
 export function preparationHttpPort(transport: typeof fetch = fetch) {
-  const get = <S extends z.ZodType>(path: string, schema: S, signal: AbortSignal) =>
+  const get = <S extends z.ZodMiniType>(path: string, schema: S, signal: AbortSignal) =>
     transport(path, { signal, credentials: 'same-origin', cache: 'no-store' }).then((r) =>
       checked(r, schema, signal),
     );

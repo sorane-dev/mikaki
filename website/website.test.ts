@@ -424,7 +424,19 @@ test('public websites keep app callbacks code-free and render the woven material
           );
         for (const image of await page.locator('.prose img').all()) {
           await image.scrollIntoViewIfNeeded();
-          await image.evaluate((element: HTMLImageElement) => element.decode());
+          await image.evaluate(async (element: HTMLImageElement) => {
+            if (!element.complete) {
+              await new Promise<void>((resolve, reject) => {
+                element.addEventListener('load', () => resolve(), { once: true });
+                element.addEventListener(
+                  'error',
+                  () => reject(new Error(`Failed to load image: ${element.src}`)),
+                  { once: true },
+                );
+              });
+            }
+            await element.decode();
+          });
           assert.ok(await image.evaluate((element: HTMLImageElement) => element.naturalWidth > 0));
         }
         await page.evaluate(() => scrollTo(0, 0));

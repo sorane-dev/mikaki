@@ -121,7 +121,14 @@ export class WorkMintGate extends WorkerEntrypoint<Env> {
     const env = this.env;
     const previous = await env.MINT_CHECKPOINT.lookup(attempt);
     if (previous) return synchronized(env, previous);
-    const p = await op(env, { action: 'mint-plan', attempt_id: attempt });
+    let p: unknown;
+    try {
+      p = await op(env, { action: 'mint-plan', attempt_id: attempt });
+    } catch (error) {
+      const raced = await env.MINT_CHECKPOINT.lookup(attempt);
+      if (raced) return synchronized(env, raced);
+      throw error;
+    }
     mintPlan(p);
     if (p.attempt_id !== attempt) throw new Error('effect_invalid');
     const remote = productiveScope(env, p);

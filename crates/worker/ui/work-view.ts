@@ -39,7 +39,7 @@ export const workViewSchema = z
     requestId: id,
     updatedAt: time,
     contexts: z.array(context),
-    preparation: workPreparationSchema.nullable(),
+    preparation: z.nullable(workPreparationSchema),
     request: z
       .object({
         digest,
