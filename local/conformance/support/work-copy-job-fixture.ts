@@ -282,7 +282,11 @@ export async function copyJobFixture(
     async function settled() {
       for (let n = 0; n < 100; n++) {
         const r = await copy();
-        if (r.status === 200 && ['verified', 'blocked'].includes(r.body.record.job?.state))
+        if (
+          r.status === 200 &&
+          ['verified', 'blocked'].includes(r.body.record.job?.state) &&
+          r.body.record.cleanup_pending === false
+        )
           return r.body.record;
         await new Promise<void>((r) => setTimeout(r, 100));
       }
