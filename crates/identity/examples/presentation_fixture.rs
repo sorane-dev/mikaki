@@ -172,36 +172,6 @@ fn main() {
     .unwrap();
     let encrypted_mdoc = encrypt(&encrypted_mdoc_vp, &mdoc_checked);
     let encrypted_mdoc_again = encrypt(&encrypted_mdoc_vp, &mdoc_checked);
-    let mut legacy_registry = encrypted_registry.clone();
-    legacy_registry.profile = presentation::Profile::Oid4vpDraft18Mdoc;
-    let legacy_claims = json!({"iss":registry.client_id,"aud":"https://self-issued.me/v2","client_id":registry.client_id,"client_id_scheme":"pre-registered","response_type":"vp_token","response_mode":"direct_post.jwt","response_uri":registry.response_uri,"nonce":"N".repeat(43),"state":"S".repeat(43),"iat":now,"exp":now+120,"require_signed_request_object":true,"presentation_definition":{"id":"legacy-definition","input_descriptors":[{"id":mikaki_identity::mdoc::DOCTYPE,"format":{"mso_mdoc":{"alg":["ES256"]}},"constraints":{"limit_disclosure":"required","fields":[{"path":[format!("$['{}']['name']",mikaki_identity::mdoc::NAMESPACE)],"intent_to_retain":true}]}}]}});
-    let legacy_request = signed_request(legacy_claims);
-    let mut legacy_nonce = [0; 32];
-    rand_core::Rng::fill_bytes(
-        &mut rand_core::UnwrapErr(getrandom::SysRng),
-        &mut legacy_nonce,
-    );
-    let legacy = presentation::verify_request_with_wallet_nonce(
-        &legacy_request,
-        std::slice::from_ref(&legacy_registry),
-        "",
-        now,
-        legacy_nonce,
-    )
-    .unwrap();
-    let legacy_transcript = legacy.mdoc_transcript().unwrap();
-    let legacy_auth = mikaki_identity::mdoc::device_authentication(&legacy_transcript).unwrap();
-    let sig: p256::ecdsa::Signature =
-        holder.sign(&mikaki_identity::mdoc::signature_input(&legacy_auth).unwrap());
-    let legacy_vp = mikaki_identity::mdoc::device_response(
-        &validated,
-        &legacy.fields,
-        &legacy_transcript,
-        &sig.to_bytes(),
-        &holder_jwk,
-    )
-    .unwrap();
-    let legacy_response = encrypt(&legacy_vp, &legacy);
     let standard = base64::engine::general_purpose::STANDARD;
     let certificate_chain = vec![
         standard.encode(include_bytes!(concat!(
@@ -233,6 +203,6 @@ fn main() {
     .unwrap();
     println!(
         "{}",
-        json!({"certificate_request":certificate_request,"certificate_registry":certificate_registry,"certificate_root":certificate_root,"certificate_chain":certificate_chain,"legacy_response":legacy_response,"legacy_request":legacy_request,"encrypted_sd":encrypted_sd,"encrypted_mdoc":encrypted_mdoc,"encrypted_mdoc_again":encrypted_mdoc_again,"encryption_registry":encrypted_registry,"encrypted_request":encrypted_request,"mdoc_credential":mdoc_credential,"mdoc_response":mdoc_response,"mdoc_transcript":b64.encode(&transcript),"mdoc_authentication":b64.encode(&auth),"now":now,"issuer":issuer,"issuer_jwk":PublicJwk::from_key(issuer_key.verifying_key()),"holder_jwk":holder_jwk,"registry":registry,"request":request,"request_claims":request_claims,"credential":credential,"selected":selected,"values":values,"presentation":vp,"response":presentation::response_body(&vp,&approved)})
+        json!({"certificate_request":certificate_request,"certificate_registry":certificate_registry,"certificate_root":certificate_root,"certificate_chain":certificate_chain,"encrypted_sd":encrypted_sd,"encrypted_mdoc":encrypted_mdoc,"encrypted_mdoc_again":encrypted_mdoc_again,"encryption_registry":encrypted_registry,"encrypted_request":encrypted_request,"mdoc_credential":mdoc_credential,"mdoc_response":mdoc_response,"mdoc_transcript":b64.encode(&transcript),"mdoc_authentication":b64.encode(&auth),"now":now,"issuer":issuer,"issuer_jwk":PublicJwk::from_key(issuer_key.verifying_key()),"holder_jwk":holder_jwk,"registry":registry,"request":request,"request_claims":request_claims,"credential":credential,"selected":selected,"values":values,"presentation":vp,"response":presentation::response_body(&vp,&approved)})
     );
 }

@@ -174,7 +174,7 @@ pub(super) fn verify_inner(
     now: u64,
     retrieval: Option<&retrieval::RequestRetrieval>,
 ) -> Result<InventoryRequest, &'static str> {
-    let request = verify_request_mode(compact, registry, vct, now, None, retrieval, true)?;
+    let request = verify_request_mode(compact, registry, vct, now, retrieval, true)?;
     Ok(InventoryRequest {
         request,
         vct: vct.into(),

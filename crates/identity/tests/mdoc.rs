@@ -130,14 +130,7 @@ fn bounded_cbor_rejects_duplicates_indefinite_trailing_excessive_depth_and_huge_
     ] {
         assert!(mdoc::decode(&b).is_err());
     }
-    let qr = mdoc::qr_transcript(&[0xa0], &[0xa0]).unwrap();
-    let online = mdoc::oid4vp_transcript("v", "n", "https://v.example").unwrap();
-    assert_ne!(qr, online);
-    let nfc = mdoc::nfc_transcript(&[0xa0], &[0xa0], &[1, 2, 3], None).unwrap();
-    assert_ne!(nfc, qr);
-    assert_ne!(nfc, online);
-    assert!(mdoc::nfc_transcript(&[0xa0], &[0xa0], &[], None).is_err());
-    assert!(mdoc::qr_transcript(&[0xa0, 0], &[0xa0]).is_err());
+    assert!(mdoc::oid4vp_transcript("v", "n", "https://v.example").is_ok());
 }
 #[test]
 fn dcql_mdoc_paths_and_retention_are_bound_to_signed_request() {

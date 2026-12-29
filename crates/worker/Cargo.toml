@@ -12,7 +12,6 @@ crate-type = ["cdylib", "rlib"]
 default = ["worker-entry"]
 worker-entry = []
 work-qualification = []
-installation-qualification = []
 
 [dependencies]
 serde.workspace = true
@@ -49,12 +48,6 @@ name = "work-store-qualification"
 path = "examples/work_store_qualification.rs"
 crate-type = ["cdylib"]
 required-features = ["work-qualification"]
-
-[[example]]
-name = "installation-qualification"
-path = "examples/installation_qualification.rs"
-crate-type = ["cdylib"]
-required-features = ["installation-qualification"]
 
 # Keep the service inside the existing Wasm budget.
 [package.metadata.wasm-pack.profile.release]

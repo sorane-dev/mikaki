@@ -6,7 +6,6 @@ pub mod encryption;
 pub mod error_response;
 mod final_request;
 pub mod inventory;
-mod legacy;
 pub mod retrieval;
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,7 +14,6 @@ pub enum Profile {
     Oid4vpFinal,
     Oid4vpFinalRequestKeys,
     Oid4vpFinalX509Hash,
-    Oid4vpDraft18Mdoc,
 }
 use crate::issuance::{PublicJwk, sign_jwt};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -179,7 +177,6 @@ pub struct ApprovedRequest {
     pub request_hash: String,
     authentication_deadline: u64,
     encryption: Option<encryption::ResponseEncryption>,
-    legacy: Option<legacy::Binding>,
 }
 impl ApprovedRequest {
     pub fn accepts_sd_jwt_vct(&self, vct: &str) -> bool {
@@ -195,29 +192,14 @@ impl ApprovedRequest {
     pub fn response_encryption(&self) -> Option<&encryption::ResponseEncryption> {
         self.encryption.as_ref()
     }
-    pub fn wallet_nonce(&self) -> Option<&str> {
-        self.legacy.as_ref().map(|b| b.nonce.as_str())
-    }
     pub fn authorization_payload(&self, vp: &str) -> Value {
-        if let Some(binding) = &self.legacy {
-            json!({"vp_token":vp,"state":self.state(),"presentation_submission":{"id":binding.nonce,"definition_id":binding.definition_id,"descriptor_map":[{"id":crate::mdoc::DOCTYPE,"format":"mso_mdoc","path":"$"}]}})
-        } else {
-            let mut response = json!({"vp_token":response_body(vp,self)});
-            if let Some(state) = self.state() {
-                response["state"] = json!(state);
-            }
-            response
+        let mut response = json!({"vp_token":response_body(vp,self)});
+        if let Some(state) = self.state() {
+            response["state"] = json!(state);
         }
+        response
     }
     pub fn mdoc_transcript(&self) -> Result<Vec<u8>, &'static str> {
-        if let Some(binding) = &self.legacy {
-            return crate::mdoc::oid4vp_draft18_transcript(
-                self.client_id(),
-                self.nonce(),
-                self.response_uri(),
-                &binding.nonce,
-            );
-        }
         let thumbprint = self
             .encryption
             .as_ref()
@@ -271,41 +253,22 @@ pub fn verify_request(
     vct: &str,
     now: u64,
 ) -> Result<ApprovedRequest, &'static str> {
-    verify_request_inner(compact, registry, vct, now, None, None)
-}
-/// Wallet nonce must be freshly generated with a CSPRNG for each review attempt.
-pub fn verify_request_with_wallet_nonce(
-    compact: &str,
-    registry: &[VerifierRegistration],
-    vct: &str,
-    now: u64,
-    wallet_nonce: [u8; 32],
-) -> Result<ApprovedRequest, &'static str> {
-    verify_request_inner(
-        compact,
-        registry,
-        vct,
-        now,
-        Some(B64.encode(wallet_nonce)),
-        None,
-    )
+    verify_request_inner(compact, registry, vct, now, None)
 }
 fn verify_request_inner(
     compact: &str,
     registry: &[VerifierRegistration],
     vct: &str,
     now: u64,
-    wallet_nonce: Option<String>,
     retrieval: Option<&retrieval::RequestRetrieval>,
 ) -> Result<ApprovedRequest, &'static str> {
-    verify_request_mode(compact, registry, vct, now, wallet_nonce, retrieval, false)
+    verify_request_mode(compact, registry, vct, now, retrieval, false)
 }
 fn verify_request_mode(
     compact: &str,
     registry: &[VerifierRegistration],
     vct: &str,
     now: u64,
-    wallet_nonce: Option<String>,
     retrieval: Option<&retrieval::RequestRetrieval>,
     inventory: bool,
 ) -> Result<ApprovedRequest, &'static str> {
@@ -335,24 +298,15 @@ fn verify_request_mode(
     if let Some(retrieval) = retrieval {
         retrieval.check(&unambiguous, registered, now)?;
     }
-    let (mut request, legacy) = match registered.profile {
-        Profile::Oid4vpFinal | Profile::Oid4vpFinalRequestKeys => (
-            serde_json::from_slice::<Request>(&payload).map_err(|_| "invalid_request")?,
-            None,
-        ),
-        Profile::Oid4vpFinalX509Hash => (
-            final_request::parse(
-                &unambiguous,
-                now,
-                retrieval.is_some_and(|r| r.method() == retrieval::Method::Post),
-            )?,
-            None,
-        ),
-        Profile::Oid4vpDraft18Mdoc => {
-            let (request, binding) =
-                legacy::parse(&payload, wallet_nonce.ok_or("wallet_nonce_required")?)?;
-            (request, Some(binding))
+    let mut request = match registered.profile {
+        Profile::Oid4vpFinal | Profile::Oid4vpFinalRequestKeys => {
+            serde_json::from_slice::<Request>(&payload).map_err(|_| "invalid_request")?
         }
+        Profile::Oid4vpFinalX509Hash => final_request::parse(
+            &unambiguous,
+            now,
+            retrieval.is_some_and(|r| r.method() == retrieval::Method::Post),
+        )?,
     };
     registered.validate_identifier()?;
     let x509_hash = registered.profile == Profile::Oid4vpFinalX509Hash;
@@ -447,9 +401,6 @@ fn verify_request_mode(
         .verify(input.as_bytes(), &signature)
         .map_err(|_| "invalid_request_signature")?;
     let selected = if inventory {
-        if legacy.is_some() {
-            return Err("unsupported_inventory_profile");
-        }
         match dcql::select(&request.dcql_query, vct) {
             Ok(_) | Err("credential_query_unsatisfied") => {}
             Err(error) => return Err(error),
@@ -503,7 +454,6 @@ fn verify_request_mode(
     Ok(ApprovedRequest {
         authentication_deadline: authentication_deadline
             .min(retrieval.map_or(u64::MAX, |r| r.expires_at())),
-        legacy,
         encryption,
         request,
         verifier_name: registered.name.clone(),
