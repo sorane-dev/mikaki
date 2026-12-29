@@ -1,11 +1,11 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { checked, comparePaths, SourceError, type OwnedSource } from './work-source-view.ts';
-const id = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/),
-  digest = z.string().regex(/^[a-f0-9]{64}$/),
-  revision = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const id = z.string().check(z.regex(/^[A-Za-z0-9_.:-]{1,128}$/)),
+  digest = z.string().check(z.regex(/^[a-f0-9]{64}$/)),
+  revision = z.int().check(z.minimum(1), z.maximum(Number.MAX_SAFE_INTEGER));
 const compositionSchema = z.strictObject({
   format_version: z.literal(1),
-  checked_at: z.number().int().min(1),
+  checked_at: z.int().check(z.minimum(1)),
   record: z.strictObject({
     request_digest: digest,
     preparation_id: id,

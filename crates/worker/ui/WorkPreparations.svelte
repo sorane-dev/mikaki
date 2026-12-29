@@ -19,8 +19,8 @@
     scope = context.current();
   const port = preparationHttpPort(scope.request),
     sources = sourceHttpPort(scope.request);
-  const copyEnabled = document.documentElement.dataset.workCopyConsent === 'true';
-  const executionEnabled = document.documentElement.dataset.workCopyExecution === 'true';
+  const copyEnabled = document.documentElement.dataset['workCopyConsent'] === 'true';
+  const executionEnabled = document.documentElement.dataset['workCopyExecution'] === 'true';
   let copy = $state<CopyReview | null>(null),
     inspected = $state(false),
     acknowledged = $state(false);
@@ -50,6 +50,51 @@
           : p.state === 'cleanup_pending'
             ? m.preparation_cleanup()
             : m.preparation_cleaned();
+  const reviewDetails = $derived.by(() => {
+    if (!review) return null;
+    const p = review.preparation;
+    const d = review.disclosure;
+    const files = d.contexts.reduce((n, c) => n + c.files.length, 0);
+    const records = [
+      { label: m.source_version(), value: d.code.commit, code: true },
+      ...(review.currentSources
+        ? [
+            {
+              label: m.preparation_availability(),
+              value: p.current_authority
+                ? m.preparation_current()
+                : p.materialized
+                  ? m.preparation_inactive()
+                  : m.preparation_unmaterialized(),
+              code: false,
+            },
+          ]
+        : []),
+      ...(copy
+        ? [
+            {
+              label: m.preparation_copy_account(),
+              value: copy.subject.artifacts_account,
+              code: true,
+            },
+          ]
+        : []),
+      { label: m.preparation_recipient(), value: d.recipient, code: false },
+      { label: m.preparation_workload(), value: d.workload, code: false },
+      { label: m.preparation_identifier(), value: p.id, code: true },
+      { label: m.preparation_manifest(), value: p.disclosure_digest, code: true },
+      { label: m.preparation_checked(), value: date(review.checkedAt), code: false },
+      {
+        label: m.preparation_repository_ids(),
+        value:
+          (p.task.repository_id ?? m.preparation_unknown()) +
+          ' / ' +
+          (p.snapshot.repository_id ?? m.preparation_unknown()),
+        code: false,
+      },
+    ];
+    return { p, d, files, records, currentSources: review.currentSources };
+  });
   function invalidate() {
     generation++;
     controller.abort();
@@ -382,78 +427,45 @@
   {#if next}<button type="button" disabled={busy} onclick={() => load(true)}>
       {m.source_more()}
     </button>{/if}
-  {#if review}
-    {@const p = review.preparation}
-    {@const d = review.disclosure}
-    {@const files = d.contexts.reduce((n, c) => n + c.files.length, 0)}
-    {@const records = [
-      { label: m.source_version(), value: d.code.commit, code: true },
-      ...(review.currentSources
-        ? [
-            {
-              label: m.preparation_availability(),
-              value: p.current_authority
-                ? m.preparation_current()
-                : p.materialized
-                  ? m.preparation_inactive()
-                  : m.preparation_unmaterialized(),
-              code: false,
-            },
-          ]
-        : []),
-      ...(copy
-        ? [
-            {
-              label: m.preparation_copy_account(),
-              value: copy.subject.artifacts_account,
-              code: true,
-            },
-          ]
-        : []),
-      { label: m.preparation_recipient(), value: d.recipient, code: false },
-      { label: m.preparation_workload(), value: d.workload, code: false },
-      { label: m.preparation_identifier(), value: p.id, code: true },
-      { label: m.preparation_manifest(), value: p.disclosure_digest, code: true },
-      { label: m.preparation_checked(), value: date(review.checkedAt), code: false },
-      {
-        label: m.preparation_repository_ids(),
-        value:
-          (p.task.repository_id ?? m.preparation_unknown()) +
-          ' / ' +
-          (p.snapshot.repository_id ?? m.preparation_unknown()),
-        code: false,
-      },
-    ]}
+  {#if reviewDetails}
     <section class="source-card work-review-card" aria-labelledby="preparation-review-title">
       <div class="source-heading">
         <h2 id="preparation-review-title" bind:this={heading} tabindex="-1">
           {m.preparation_details()}
         </h2>
-        <span class="work-state">{copyState(p)}</span>
+        <span class="work-state">{copyState(reviewDetails.p)}</span>
       </div>
-      {#if !review.currentSources}<p class="source-error" role="status">
+      {#if !reviewDetails.currentSources}<p class="source-error" role="status">
           {m.preparation_inactive()}
         </p>{/if}
       <div class="work-copy-summary">
         <div>
           <h3>{m.source_code()}</h3>
-          <strong>{d.code.repository}</strong>
-          <p>{m.work_code_summary({ files: d.code.head_files, commits: d.code.commits })}</p>
+          <strong>{reviewDetails.d.code.repository}</strong>
+          <p>
+            {m.work_code_summary({
+              files: reviewDetails.d.code.head_files,
+              commits: reviewDetails.d.code.commits,
+            })}
+          </p>
         </div>
         <div>
           <h3>{m.preparation_context()}</h3>
           <p>
-            {files === 0
+            {reviewDetails.files === 0
               ? m.work_context_none()
-              : m.source_selection({ files, bytes: d.selected_bytes })}
+              : m.source_selection({
+                  files: reviewDetails.files,
+                  bytes: reviewDetails.d.selected_bytes,
+                })}
           </p>
         </div>
       </div>
-      {#if files > 0}<details class="work-details work-selected-files">
-          <summary>{m.work_selected_files({ count: files })}</summary>
-          {#each d.contexts as c, i}<article>
+      {#if reviewDetails.files > 0}<details class="work-details work-selected-files">
+          <summary>{m.work_selected_files({ count: reviewDetails.files })}</summary>
+          {#each reviewDetails.d.contexts as c, i}<article>
               <h4>
-                {d.registered_sources[i + 1]!.role === 'personal'
+                {reviewDetails.d.registered_sources[i + 1]!.role === 'personal'
                   ? m.source_personal()
                   : m.source_project()} · {c.repository}
               </h4>
@@ -473,21 +485,21 @@
         <dl>
           <div>
             <dt>{m.source_code()}</dt>
-            <dd>{p.task.namespace} / {p.task.name}</dd>
+            <dd>{reviewDetails.p.task.namespace} / {reviewDetails.p.task.name}</dd>
           </div>
           <div>
             <dt>{m.preparation_snapshot()}</dt>
-            <dd>{p.snapshot.namespace} / {p.snapshot.name}</dd>
+            <dd>{reviewDetails.p.snapshot.namespace} / {reviewDetails.p.snapshot.name}</dd>
           </div>
           <div>
             <dt>{m.preparation_expiry()}</dt>
-            <dd>{date(p.expires_at)}</dd>
+            <dd>{date(reviewDetails.p.expires_at)}</dd>
           </div>
         </dl>
       </div>
       <div class="work-inspection">
         <button
-          class:work-primary={!inspected}
+          class={{ 'work-primary': !inspected }}
           data-work-action="inspect_copy"
           type="button"
           disabled={busy}
@@ -535,7 +547,10 @@
             </p>
             {#if executionEnabled}<a
                 class="work-primary"
-                href={'/work/copy-review?lang=' + getLocale() + '#' + encodeURIComponent(p.id)}
+                href={'/work/copy-review?lang=' +
+                  getLocale() +
+                  '#' +
+                  encodeURIComponent(reviewDetails.p.id)}
               >
                 {m.copy_open()}
               </a>{/if}
@@ -552,7 +567,10 @@
               {m.preparation_copy_withdrawn()}
             </p>
             {#if executionEnabled}<a
-                href={'/work/copy-review?lang=' + getLocale() + '#' + encodeURIComponent(p.id)}
+                href={'/work/copy-review?lang=' +
+                  getLocale() +
+                  '#' +
+                  encodeURIComponent(reviewDetails.p.id)}
               >
                 {m.copy_open()}
               </a>{/if}
@@ -562,7 +580,7 @@
       <div class="work-review-record">
         <button
           type="button"
-          disabled={busy || !review.currentSources || p.expires_at <= now}
+          disabled={busy || !reviewDetails.currentSources || reviewDetails.p.expires_at <= now}
           onclick={() => downloadDisclosure()}
         >
           {m.preparation_record_save()}
@@ -571,7 +589,7 @@
           <summary>{m.preparation_integrity()}</summary>
           <p>{m.preparation_record_scope()}</p>
           <dl>
-            {#each records as record}<div>
+            {#each reviewDetails.records as record}<div>
                 <dt>{record.label}</dt>
                 <dd>
                   {#if record.code}<code>{record.value}</code>{:else}{record.value}{/if}

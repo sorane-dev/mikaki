@@ -9,7 +9,7 @@ import java.security.MessageDigest
 import java.time.YearMonth
 import java.util.Base64
 
-internal const val REVISION = "621149c4ebaeeea844d6f43098687c73c4d370a3"
+internal const val REVISION = "a933713dc758d7f2d224fe78a9fa77b113bae587"
 
 internal fun checkKeys(o: JsonObject, required: Set<String>, optional: Set<String> = emptySet()) {
   require(o.keySet().containsAll(required) && o.keySet().all { it in required || it in optional })
@@ -102,7 +102,7 @@ internal data class Policy(
         GoogleTrustAnchors().map { digest(it.trustedCert.encoded) }.sorted().joinToString(",")
       val hash =
         digest(
-          "mikaki-native-verifier-v1\n$REVISION\nbouncycastle-1.86\n$roots\n".toByteArray() + bytes
+          "mikaki-native-verifier-v1\n$REVISION\nbouncycastle-1.87\n$roots\n".toByteArray() + bytes
         )
       return Policy(
         client,

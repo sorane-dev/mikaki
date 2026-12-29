@@ -153,7 +153,17 @@ export class WorkEffectGate extends WorkerEntrypoint<Env> {
       if (previous.state === 'closed') return syncClosed(env, previous);
       return { attempt_id: attempt, state: 'outcome_unknown', repo_id: previous.repo_id };
     }
-    const plan = await op(env, { action: 'initial-plan', attempt_id: attempt });
+    let plan: unknown;
+    try {
+      plan = await op(env, { action: 'initial-plan', attempt_id: attempt });
+    } catch (error) {
+      const raced = await env.EFFECT_CHECKPOINT.lookup(attempt);
+      if (raced) {
+        if (raced.state === 'closed') return syncClosed(env, raced);
+        return { attempt_id: attempt, state: 'outcome_unknown', repo_id: raced.repo_id };
+      }
+      throw error;
+    }
     initialPlan(plan);
     if (plan.attempt_id !== attempt) throw new Error('effect_invalid');
     const remote = productiveScope(env, plan),

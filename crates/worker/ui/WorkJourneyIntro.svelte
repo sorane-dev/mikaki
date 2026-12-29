@@ -44,7 +44,9 @@
     };
     document.addEventListener('visibilitychange', hidden);
     scope.signal.addEventListener('abort', close, { once: true });
-    const unregister = context.registerResume(close);
+    const unregister = context.registerResume(async () => {
+      close();
+    });
     return () => {
       close();
       document.removeEventListener('visibilitychange', hidden);

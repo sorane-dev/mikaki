@@ -18,7 +18,7 @@
   const context = vaultContext(),
     scope = context.current();
   const composePort = preparationComposePort(scope.request);
-  const composeEnabled = document.documentElement.dataset.workCompose === 'true';
+  const composeEnabled = document.documentElement.dataset['workCompose'] === 'true';
   let codeId = $state(''),
     minutes = $state(10),
     compositionExpires = 0;
@@ -332,8 +332,7 @@
   {#each sources as source (source.source_id)}
     {#if source.code}
       <section
-        class="source-card"
-        class:work-code-selected={codeId === source.source_id}
+        class={['source-card', { 'work-code-selected': codeId === source.source_id }]}
         aria-label={source.label}
       >
         <div class="source-heading">

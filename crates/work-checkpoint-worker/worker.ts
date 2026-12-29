@@ -477,10 +477,21 @@ export class WorkCheckpoint extends DurableObject<Env> {
     mintPlan(input);
     const result = this.ctx.storage.transactionSync(() => {
       const s = this.current(release);
+      if (input.checkpoint.authority !== this.env.WORK_AUTHORITY_ID)
+        throw new Error('effect_blocked');
+      const previous = this.#mint(input.attempt_id);
+      if (previous) {
+        // Checkpoint may advance between retries; immutable intent and custody
+        // key cannot change. A retry receives no second external permit.
+        const { checkpoint: _a, expires_at: _ea, ...a } = previous.plan,
+          { checkpoint: _b, expires_at: _eb, ...b } = input;
+        if (JSON.stringify(Object.entries(a).sort()) !== JSON.stringify(Object.entries(b).sort()))
+          throw new Error('effect_conflict');
+        return { started: false, record: previous };
+      }
       if (
         s.pending ||
         !equal(s.checkpoint, input.checkpoint) ||
-        input.checkpoint.authority !== this.env.WORK_AUTHORITY_ID ||
         input.expires_at <= Math.floor(Date.now() / 1000) + 61 ||
         input.expires_at > Math.floor(Date.now() / 1000) + 300
       )
@@ -496,16 +507,6 @@ export class WorkCheckpoint extends DurableObject<Env> {
         initial.plan.deadline !== input.deadline
       )
         throw new Error('effect_initial_not_closed');
-      const previous = this.#mint(input.attempt_id);
-      if (previous) {
-        // Checkpoint may advance between retries; immutable intent and custody
-        // key cannot change. A retry receives no second external permit.
-        const { checkpoint: _a, expires_at: _ea, ...a } = previous.plan,
-          { checkpoint: _b, expires_at: _eb, ...b } = input;
-        if (JSON.stringify(Object.entries(a).sort()) !== JSON.stringify(Object.entries(b).sort()))
-          throw new Error('effect_conflict');
-        return { started: false, record: previous };
-      }
       const n = this.ctx.storage.sql
         .exec<{ n: number }>(
           'SELECT (SELECT count(*) FROM effect_ledger)+(SELECT count(*) FROM mint_ledger) AS n',
@@ -690,12 +691,7 @@ export class WorkCheckpoint extends DurableObject<Env> {
     initialPlan(input);
     const result = this.ctx.storage.transactionSync(() => {
       const s = this.current(release);
-      if (
-        s.pending ||
-        !equal(s.checkpoint, input.checkpoint) ||
-        input.checkpoint.authority !== this.env.WORK_AUTHORITY_ID ||
-        input.deadline <= Math.floor(Date.now() / 1000)
-      )
+      if (input.checkpoint.authority !== this.env.WORK_AUTHORITY_ID)
         throw new Error('effect_blocked');
       const previous = this.effect(input.attempt_id);
       if (previous) {
@@ -709,6 +705,12 @@ export class WorkCheckpoint extends DurableObject<Env> {
           throw new Error('effect_conflict');
         return { started: false, record: previous };
       }
+      if (
+        s.pending ||
+        !equal(s.checkpoint, input.checkpoint) ||
+        input.deadline <= Math.floor(Date.now() / 1000)
+      )
+        throw new Error('effect_blocked');
       // Retained tombstones never expire or get reclaimed. Capacity fails closed.
       const n = this.ctx.storage.sql
         .exec<{ n: number }>(

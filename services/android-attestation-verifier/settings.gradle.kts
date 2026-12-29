@@ -11,7 +11,7 @@ val revision =
     .get()
     .trim()
 
-check(revision == "621149c4ebaeeea844d6f43098687c73c4d370a3") {
+check(revision == "a933713dc758d7f2d224fe78a9fa77b113bae587") {
   "Unexpected keyattestation revision"
 }
 

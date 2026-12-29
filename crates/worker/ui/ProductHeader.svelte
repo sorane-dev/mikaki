@@ -34,7 +34,7 @@
   let header: HTMLElement;
   $effect(() => {
     const surface = header?.closest<HTMLElement>('.vault-shell, .product-material-shell');
-    if (surface) surface.dataset.materialPaused = String(paused);
+    if (surface) surface.dataset['materialPaused'] = String(paused);
   });
   onMount(() => {
     if (!material) return;
@@ -61,7 +61,7 @@
 >
   {m.productSkipContent()}
 </a>
-<header class="product-header" class:product-material={material} bind:this={header}>
+<header class={['product-header', { 'product-material': material }]} bind:this={header}>
   {#if material}
     <WovenGate
       pageOrigin={page.origin}

@@ -1,37 +1,39 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 import { checked } from './work-source-view.ts';
-const id = z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  digest = z.string().regex(/^[a-f0-9]{64}$/);
+const id = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/)),
+  digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 const job = z.strictObject({
   preparation_id: id,
   review_digest: digest,
   state: z.enum(['queued', 'running', 'blocked', 'verified']),
-  next_step: z.number().int().min(0).max(19),
+  next_step: z.int().check(z.minimum(0), z.maximum(19)),
   total_steps: z.literal(19),
   inflight: z.boolean(),
-  updated_at: z.number().int().positive(),
+  updated_at: z.int().check(z.positive()),
 });
 const record = z.strictObject({
   review_digest: digest,
   can_start: z.boolean(),
   cleanup_pending: z.boolean(),
   preparation_state: z.enum(['reserved', 'dispatched', 'verified', 'cleanup_pending', 'cleaned']),
-  job: job.nullable(),
+  job: z.nullable(job),
 });
 const envelope = z
   .strictObject({
     format_version: z.literal(1),
-    checked_at: z.number().int().positive(),
+    checked_at: z.int().check(z.positive()),
     record,
   })
-  .refine(
-    ({ record: r }) =>
-      (!r.can_start || r.job === null) &&
-      (!r.cleanup_pending || r.job?.state === 'blocked') &&
-      (!r.job ||
-        (r.job.review_digest === r.review_digest &&
-          (r.job.state === 'verified') === (r.job.next_step === 19) &&
-          (r.job.state !== 'verified' || !r.job.inflight))),
+  .check(
+    z.refine(
+      ({ record: r }) =>
+        (!r.can_start || r.job === null) &&
+        (!r.cleanup_pending || r.job?.state === 'blocked') &&
+        (!r.job ||
+          (r.job.review_digest === r.review_digest &&
+            (r.job.state === 'verified') === (r.job.next_step === 19) &&
+            (r.job.state !== 'verified' || !r.job.inflight))),
+    ),
   );
 export type CopyStatus = z.infer<typeof record>;
 export function copyHttpPort(transport: typeof fetch = (...args) => fetch(...args)) {

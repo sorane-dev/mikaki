@@ -11,7 +11,7 @@
   const context = vaultContext(),
     scope = context.current();
   const port = sourceHttpPort(scope.request);
-  const composeEnabled = document.documentElement.dataset.workCompose === 'true';
+  const composeEnabled = document.documentElement.dataset['workCompose'] === 'true';
   let ready = $state(false);
   onMount(() => {
     void scope

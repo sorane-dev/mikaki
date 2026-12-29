@@ -486,9 +486,7 @@
 {/snippet}
 
 <div
-  class="auth-shell"
-  class:busy
-  class:enrollment
+  class={['auth-shell', { busy, enrollment }]}
   style={`--page-hue:${pageProfile.hue};--rp-hue:${rpProfile.hue}`}
 >
   <div class="shade" aria-hidden="true"></div>
