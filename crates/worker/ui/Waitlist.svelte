@@ -12,7 +12,7 @@
   let confirmation = $state('');
   // The bearer stays out of HTTP URLs, referrers and browser history. GET never consumes it.
   const match = /^#confirm=([A-Za-z0-9_-]{43})$/.exec(location.hash);
-  if (match) confirmation = match[1];
+  if (match?.[1]) confirmation = match[1];
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   async function send(confirm = false) {
     if (busy) return;

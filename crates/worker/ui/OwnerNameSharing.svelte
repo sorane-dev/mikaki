@@ -50,6 +50,9 @@
       snapshot.sharing.grant.expires_at > renderClock / 1000,
   );
   const sharingCurrent = $derived(!!snapshot?.sharing.authorityCurrent && systemActive);
+  const selectedClientRecord = $derived(
+    snapshot?.releases.clients.find((entry) => entry.client_id === selectedClient),
+  );
 
   $effect(() => {
     const currentRevision = sourceRevision;
@@ -341,41 +344,45 @@
             </option>
           {/each}
         </select>
-        {@const client = snapshot.releases.clients.find(
-          (entry) => entry.client_id === selectedClient,
-        )}
-        {#if client}
-          <p>{m.ownerNameSharingRpPurpose({ rp: client.sector_identifier || client.client_id })}</p>
-          {#if client.current && sharingCurrent && client.expires_at !== null && client.expires_at > renderClock / 1000}
+        {#if selectedClientRecord}
+          <p>
+            {m.ownerNameSharingRpPurpose({
+              rp: selectedClientRecord.sector_identifier || selectedClientRecord.client_id,
+            })}
+          </p>
+          {#if selectedClientRecord.current && sharingCurrent && selectedClientRecord.expires_at !== null && selectedClientRecord.expires_at > renderClock / 1000}
             <p>
               {m.ownerNameSharingRpActive({
-                expires: new Date(client.expires_at * 1000).toLocaleString(),
+                expires: new Date(selectedClientRecord.expires_at * 1000).toLocaleString(),
               })}
             </p>
-          {:else if client.release_status === 'active' && client.expires_at !== null && client.expires_at <= renderClock / 1000}
+          {:else if selectedClientRecord.release_status === 'active' && selectedClientRecord.expires_at !== null && selectedClientRecord.expires_at <= renderClock / 1000}
             <p>{m.ownerNameSharingRpExpired()}</p>
-          {:else if client.release_status === 'active'}
+          {:else if selectedClientRecord.release_status === 'active'}
             <p>{m.ownerNameSharingRpStale()}</p>
-          {:else if client.release_status === 'revoked'}
+          {:else if selectedClientRecord.release_status === 'revoked'}
             <p>{m.ownerNameSharingRpRevoked()}</p>
           {:else}
             <p>{m.ownerNameSharingRpNotActive()}</p>
           {/if}
-          {#if client.release_status === 'active'}
+          {#if selectedClientRecord.release_status === 'active'}
             <button
               id="owner-name-sharing-withdraw"
               disabled={!canPrepare}
               onclick={() =>
-                prepare(() => sharing.prepareRevokeRelease(snapshot!, client.client_id))}
+                prepare(() =>
+                  sharing.prepareRevokeRelease(snapshot!, selectedClientRecord.client_id),
+                )}
             >
               {m.ownerNameSharingWithdraw()}
             </button>
           {/if}
-          {#if client.eligible && sharingCurrent && !client.current}
+          {#if selectedClientRecord.eligible && sharingCurrent && !selectedClientRecord.current}
             <button
               id="owner-name-sharing-allow"
               disabled={!canPrepare}
-              onclick={() => prepare(() => sharing.prepareRelease(snapshot!, client.client_id))}
+              onclick={() =>
+                prepare(() => sharing.prepareRelease(snapshot!, selectedClientRecord.client_id))}
             >
               {m.ownerNameSharingAllow()}
             </button>

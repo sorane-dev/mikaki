@@ -74,11 +74,13 @@
             : error instanceof Error && error.message === 'wrong_credential'
               ? m.vaultWrongCredential()
               : error instanceof Error &&
-                  [
-                    m.vaultUnsupported(),
-                    m.vaultWrongCredential(),
-                    m.vaultPrfUnsupported(),
-                  ].includes(error.message)
+                  (
+                    [
+                      m.vaultUnsupported(),
+                      m.vaultWrongCredential(),
+                      m.vaultPrfUnsupported(),
+                    ] as readonly string[]
+                  ).includes(error.message)
                 ? error.message
                 : m.error();
   }

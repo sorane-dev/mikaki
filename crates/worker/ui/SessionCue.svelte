@@ -26,12 +26,16 @@
   onMount(() => {
     const endpoint = cueUrl;
     if (!endpoint || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const endpointUrl: string = endpoint;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function refresh(): Promise<void> {
       let delay = 10_000;
       try {
-        const response = await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin' });
+        const response = await fetch(endpointUrl, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
         if (response.status === 400 || response.status === 401) return;
         if (response.ok) {
           const body: unknown = await response.json();
@@ -96,10 +100,14 @@
   <div class="auth-session-pattern" aria-hidden="true">
     {#each tiles as tile}
       <span
-        class="auth-session-tile"
-        class:auth-session-tone-1={tile.tone === 1}
-        class:auth-session-tone-2={tile.tone === 2}
-        class:auth-session-tone-3={tile.tone === 3}
+        class={[
+          'auth-session-tile',
+          {
+            'auth-session-tone-1': tile.tone === 1,
+            'auth-session-tone-2': tile.tone === 2,
+            'auth-session-tone-3': tile.tone === 3,
+          },
+        ]}
         style={tile.style}
       ></span>
     {/each}

@@ -65,8 +65,7 @@
 </script>
 
 <div
-  class="auth-art auth-seal"
-  class:auth-seal-paused={paused}
+  class={['auth-art auth-seal', { 'auth-seal-paused': paused }]}
   aria-hidden="true"
   data-renderer={renderer}
   style={`--seal-phase: ${phase * 24 - 12}deg; --seal-hue: ${identity % 28}deg;`}
@@ -78,7 +77,7 @@
     <circle class="auth-seal-ticks" cx="200" cy="200" r="173" pathLength="120" />
     <g class="auth-seal-weave">
       {#each paths as path, index}
-        <path d={path} class:auth-seal-thread-accent={index % 4 === 0} />
+        <path d={path} class={{ 'auth-seal-thread-accent': index % 4 === 0 }} />
       {/each}
     </g>
     <g class="auth-seal-counterweave">

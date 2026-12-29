@@ -132,7 +132,7 @@
       if (failure) throw new WebMcpFailure('unavailable');
     },
   };
-  const state = $derived(
+  const copyState = $derived(
     !value?.job
       ? m.copy_not_started()
       : value.job.state === 'queued'
@@ -180,7 +180,7 @@
               ? m.work_copy_attention()
               : m.work_copy_pending()}
       </p>
-      <p role="status">{state}</p>
+      <p role="status">{copyState}</p>
       {#if value.job}<progress
           value={value.job.next_step}
           max={value.job.total_steps}

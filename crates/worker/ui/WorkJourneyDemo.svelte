@@ -34,7 +34,7 @@
   <ol class="demo-steps" aria-label={m.work_demo_steps()}>
     {#each labels as label, i}<li
         aria-current={step === i + 1 ? 'step' : undefined}
-        class:done={step > i + 1}
+        class={{ done: step > i + 1 }}
       >
         <span>{i + 1}</span>{label}
       </li>{/each}

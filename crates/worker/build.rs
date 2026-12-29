@@ -165,6 +165,7 @@ fn main() {
         .arg("--project")
         .arg(manifest.join("ui/tsconfig.json"))
         .arg("--noEmit")
+        .arg("--runExternalCode")
         .status()
         .expect("TypeScript 7 compiler is required; run npm ci");
     assert!(status.success(), "Worker UI TypeScript compilation failed");
