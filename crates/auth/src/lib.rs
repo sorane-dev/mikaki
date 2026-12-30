@@ -1,4 +1,5 @@
 //! Ceremony evidence is bound to a server-side browser transaction.
+pub mod delegation;
 pub mod work;
 
 use mikaki_webauthn::{self as webauthn, Invalid};
