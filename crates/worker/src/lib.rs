@@ -14,8 +14,6 @@ mod checkpoint_diagnostics;
 mod dbsc;
 #[cfg(target_arch = "wasm32")]
 mod dpop;
-#[cfg(all(target_arch = "wasm32", feature = "installation-qualification"))]
-pub mod installation_qualification;
 
 #[cfg(target_arch = "wasm32")]
 mod enrollment_mail;

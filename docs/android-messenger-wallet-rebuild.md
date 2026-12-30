@@ -133,12 +133,12 @@ caps the returned expiry by that cookie deadline. The local Worker/D1 test
 checks a live DBSC deadline, an expired cookie and ordinary SSO without DBSC;
 it does not simulate revocation at every interleaving or prove deployment.
 
-An isolated [local D1 experiment](../design/probes/android-device-registry/README.md)
+An isolated local D1 experiment (`design/probes/android-device-registry/README.md`, retired)
 checks conditional enrollment and revocation under concurrent Workers. Its
 proofs, sessions and clock are synthetic; it does not expose a product endpoint
 or implement a device-bound session.
 
-The [installation proof core](../crates/oidc/src/installation_enrollment.rs)
+The installation proof core (`crates/oidc/src/installation_enrollment.rs`, retired)
 now binds a verified ES256 DPoP proof to a server-pending key, nonce, endpoint
 and short deadline. A separate host-verifier/local-D1 test joins that output to
 the fixture's conditional consumption and replay reservation. Owner consent,
