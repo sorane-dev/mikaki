@@ -50,6 +50,25 @@ async function bufferConcurrentResponse(
   const body = await response.arrayBuffer();
   return new Response(body, { status, headers });
 }
+async function assertConcurrentIssuanceLosers(
+  responses: { status: number; clone(): { text(): Promise<string> } }[],
+  label: string,
+) {
+  for (const response of responses) {
+    if ([200, 401, 409].includes(response.status)) continue;
+    const body = await response.clone().text();
+    let parsed: { error?: unknown } | undefined;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      parsed = undefined;
+    }
+    assert.ok(
+      response.status === 400 && parsed?.error === 'invalid_nonce',
+      `${label}: unexpected concurrent issuance status ${response.status}: ${body}`,
+    );
+  }
+}
 test('operator card test binds one live key and policy, accepts its synthetic evidence and publishes limited trust', async () => {
   const fixture = identityFixture();
   const original = fixture.trust.find((k) => k.document_type === 'my_number_card')!;
@@ -983,7 +1002,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
             1,
             'one atomic batch wins concurrent issuance',
           );
-          assert.ok(results.every((r) => [200, 401, 409].includes(r.status)));
+          await assertConcurrentIssuanceLosers(results, 'batch issuance');
           received = await results.find((r) => r.status === 200)!.json();
         }
         assert.equal(received.credentials.length, size);
@@ -2653,7 +2672,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
               )
             ).join(',');
             assert.equal(results.filter((r) => r.status === 200).length, 1, resultDetails);
-            assert.ok(results.every((r) => [200, 401, 409].includes(r.status)));
+            await assertConcurrentIssuanceLosers(results, 'approved pool issuance');
             const received = JSON.parse(
               Buffer.from(
                 (
@@ -2900,7 +2919,10 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
                 )
               ).join(', ')}`,
             );
-            assert.ok(issued.every((r) => [200, 401, 409].includes(r.status)));
+            await assertConcurrentIssuanceLosers(
+              issued,
+              `${mode}/${configuration}/${size}/${slot}`,
+            );
             const receipt = ((await issued.find((r) => r.status === 200)!.json()) as any)
               .credentials;
             assert.equal(receipt.length, 1);
