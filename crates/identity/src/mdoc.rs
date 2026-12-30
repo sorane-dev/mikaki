@@ -602,41 +602,6 @@ pub fn oid4vp_encrypted_transcript(
         ]),
     ]))
 }
-/// Draft 18 / 18013-7:2024 Annex B wire handover; never substitute the Final hash.
-pub fn oid4vp_draft18_transcript(
-    client_id: &str,
-    nonce: &str,
-    response_uri: &str,
-    wallet_nonce: &str,
-) -> Result<Vec<u8>, &'static str> {
-    if wallet_nonce.len() != 43 {
-        return Err("invalid_wallet_nonce");
-    }
-    let client_hash = Sha256::digest(encode(&array(vec![text(client_id), text(wallet_nonce)]))?);
-    let uri_hash = Sha256::digest(encode(&array(vec![
-        text(response_uri),
-        text(wallet_nonce),
-    ]))?);
-    encode(&array(vec![
-        C::Null,
-        C::Null,
-        array(vec![
-            bytes(client_hash.to_vec()),
-            bytes(uri_hash.to_vec()),
-            text(nonce),
-        ]),
-    ]))
-}
-/// Transport-generated engagement and reader key must be retained exactly for QR retrieval.
-pub fn qr_transcript(engagement: &[u8], reader_key: &[u8]) -> Result<Vec<u8>, &'static str> {
-    decode(engagement)?;
-    decode(reader_key)?;
-    encode(&array(vec![
-        C::Tag(24, Box::new(bytes(engagement.to_vec()))),
-        C::Tag(24, Box::new(bytes(reader_key.to_vec()))),
-        C::Null,
-    ]))
-}
 pub fn device_authentication(transcript: &[u8]) -> Result<Vec<u8>, &'static str> {
     let transcript = decode(transcript)?;
     if transcript.as_array().is_none_or(|a| a.len() != 3) {
@@ -730,32 +695,3 @@ pub fn device_response(
         ("status", integer(0)),
     ]))?))
 }
-
-/// NFC handover uses exact NDEF Handover Select/Request bytes from the transport.
-/// This does not implement NDEF negotiation or reader authentication.
-pub fn nfc_transcript(
-    engagement: &[u8],
-    reader_key: &[u8],
-    handover_select: &[u8],
-    handover_request: Option<&[u8]>,
-) -> Result<Vec<u8>, &'static str> {
-    let mut transcript = decode(&qr_transcript(engagement, reader_key)?)?;
-    if handover_select.is_empty()
-        || handover_select.len() > 4096
-        || handover_request.is_some_and(|r| r.is_empty() || r.len() > 4096)
-    {
-        return Err("invalid_transcript");
-    }
-    let C::Array(ref mut a) = transcript else {
-        return Err("invalid_transcript");
-    };
-    a[2] = array(vec![
-        bytes(handover_select.to_vec()),
-        handover_request
-            .map(|b| bytes(b.to_vec()))
-            .unwrap_or(C::Null),
-    ]);
-    encode(&transcript)
-}
-
-pub mod proximity;

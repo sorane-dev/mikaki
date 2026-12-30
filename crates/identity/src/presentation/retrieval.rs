@@ -135,7 +135,7 @@ impl RequestRetrieval {
             return Err("request_consumed");
         }
         self.consumed = true;
-        match verify_request_inner(compact, registry, vct, now, None, Some(self)) {
+        match verify_request_inner(compact, registry, vct, now, Some(self)) {
             Ok(request) => Ok(error_response::Outcome::Approved(Box::new(request))),
             Err(failure) => error_response::authorize(compact, registry, self, vct, now)
                 .map(|error| error_response::Outcome::Error(Box::new(error)))
@@ -168,6 +168,6 @@ impl RequestRetrieval {
             return Err("request_consumed");
         }
         self.consumed = true;
-        verify_request_inner(compact, registry, vct, now, None, Some(self))
+        verify_request_inner(compact, registry, vct, now, Some(self))
     }
 }
