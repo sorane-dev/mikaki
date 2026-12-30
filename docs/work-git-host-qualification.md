@@ -18,7 +18,7 @@ It is not the production `mikaki-auth` Worker or `mikaki-auth-vault` bucket.
 The R2 inventory read on 2026-10-10 did not contain the qualification bucket.
 Check inventory again before creation; a reused name does not establish ownership.
 
-The [qualification Worker](../crates/work-git-host-worker/qualification.ts)
+The qualification Worker (`crates/work-git-host-worker/qualification.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md))
 exports named private `prepare()`, `status()` and `qualifyRestart()` RPC methods.
 They accept no arguments. Default/named HTTP handlers return 404; Workers.dev, preview URLs
 and routes are disabled. There is no Git dispatch handler or provider binding.
@@ -76,7 +76,7 @@ From a clean committed checkout, prepare a packet under an ignored directory:
 npm run prepare:work-git-host-qualification -- 4b749427a0c80c547e726a42aff4b6fc local/generated/work-git-host-qualification
 ```
 
-The [preparer](../scripts/prepare-work-git-host-qualification.ts) uses the actual
+The preparer (`scripts/prepare-work-git-host-qualification.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) uses the actual
 local Rust/Wasm Native fixture to export a disclosure of artificial code/context.
 Its SSO, source registration and checkpoint identity are **synthetic local facts**.
 This is not an export from an enrolled remote Native/checkpoint deployment.
@@ -118,12 +118,12 @@ journals must keep their original identities.
 
 These steps allocate only infrastructure test resources. Deployment does not
 enable the productive copy Workflow or adopt any protected Artifacts repository.
-The [example configuration](../crates/work-git-host-worker/wrangler.qualification.example.jsonc)
+The example configuration (`crates/work-git-host-worker/wrangler.qualification.example.jsonc`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md))
 and actual generated packet are reviewable before any remote action.
 
 ## Private probe and receipts
 
-The [runner](../scripts/qualify-work-git-host.ts) uses Wrangler's authenticated
+The runner (`scripts/qualify-work-git-host.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) uses Wrangler's authenticated
 [remote service binding](https://developers.cloudflare.com/workers/local-development/#remote-bindings)
 through [`getPlatformProxy`](https://developers.cloudflare.com/workers/wrangler/api/#getplatformproxy).
 It opens no public probe endpoint and binds only the selected qualification
@@ -238,7 +238,7 @@ packet's exclusive `restart-qualification` directory:
 npm run prepare:work-git-host-restart -- <original-packet>
 ```
 
-The [revision preparer](../scripts/prepare-work-git-host-restart.ts) verifies the
+The revision preparer (`scripts/prepare-work-git-host-restart.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) verifies the
 original file hashes and retained resource receipt. It refuses changes to the
 shared productive startup/Linux/source code relative to the original source.
 Its new receipt pins the current Worker bundle and source commit alongside the
@@ -257,7 +257,7 @@ npm run qualify:work-git-host-restart -- inspect <original-packet>/restart-quali
 npm run qualify:work-git-host-restart -- restart <original-packet>/restart-qualification
 ```
 
-The [client](../scripts/qualify-work-git-host-restart.ts) uses the same private
+The client (`scripts/qualify-work-git-host-restart.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) uses the same private
 remote service binding. Inspections retain exclusive local `inspection-*.json`
 files. The restart command opens an exclusive synchronized `restart-run.jsonl`,
 reads the original attempts and stopped state, sends at most one restart RPC,

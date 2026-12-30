@@ -8,7 +8,7 @@ credential or close the Native obligation. This extends the
 
 ## Fixed capabilities
 
-The private named [reconciler](../crates/work-effect-worker/mint-reconcile.ts)
+The private named reconciler (`crates/work-effect-worker/mint-reconcile.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md))
 accepts only POST `/reconcile-mint` with `{attempt_id}`. Its bindings are the
 safety-only `WorkMintMaintenance`, the attenuating maintenance factory and the
 named Native effect adapter. It has no physical Artifacts binding, mint admission,
@@ -16,7 +16,7 @@ OP checkpoint administration, wrapping key or plaintext API. Default/public
 handlers return 404; disabled and unadmitted requests are refused.
 
 The separately bound
-[physical broker](../crates/work-effect-worker/mint-maintenance.ts) receives only
+physical broker (`crates/work-effect-worker/mint-maintenance.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) receives only
 Artifacts and `WorkMintLookup`, a read-only ledger capability. It opens the
 retained plan's fixed name and checks immutable repository ID, name, branch,
 remote and initial-operation description. The returned `RpcTarget` retains its
@@ -87,7 +87,7 @@ production deployment is performed.
 
 ## Qualification
 
-The [recovery suite](../local/conformance/work-mint-recovery.test.ts) exercises
+The recovery suite (`local/conformance/work-mint-recovery.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) exercises
 actual Rust/Wasm, workerd RPC, D1 and persistent SQLite with synthetic Artifacts.
 It covers task/snapshot and upload/readback, fixed-ID revocation, retained charges,
 restart without provider replay, lost custody/revoke/inventory acknowledgements,

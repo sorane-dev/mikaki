@@ -14,9 +14,9 @@ import {
   mintRefusal,
   gitPlan,
   gitResult,
-} from '../work-effect-worker/protocol';
-import type { InitialPlan, Closure, EffectRecord } from '../work-effect-worker/protocol';
-import type { MintPlan, MintRecord, GitPlan, GitResult } from '../work-effect-worker/protocol';
+} from './protocol';
+import type { InitialPlan, Closure, EffectRecord } from './protocol';
+import type { MintPlan, MintRecord, GitPlan, GitResult } from './protocol';
 import { validateBootstrapPlan } from './bootstrap';
 import type { BootstrapInspection } from './bootstrap';
 

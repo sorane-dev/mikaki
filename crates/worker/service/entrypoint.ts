@@ -137,12 +137,6 @@ export class ClaimStore extends WorkerEntrypoint<Env> {
     }
   }
 }
-const { Admin, Effect, Mint, Git, Copy, Public } = authorityFacades(op);
-export {
-  Admin as OpAuthorityAdmin,
-  Effect as WorkEffectStore,
-  Mint as WorkMintStore,
-  Git as WorkGitStore,
-  Copy as WorkCopyStore,
-};
+const { Admin, Public } = authorityFacades(op);
+export { Admin as OpAuthorityAdmin };
 export default Public;
