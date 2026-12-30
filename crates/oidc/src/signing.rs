@@ -616,6 +616,11 @@ impl P256TokenSigner {
         let signature: Signature = self.key.sign(input.as_bytes());
         input.finish(&signature.to_bytes())
     }
+
+    pub(crate) fn sign_raw_es256(&self, signing_input: &[u8]) -> [u8; 64] {
+        let signature: Signature = self.key.sign(signing_input);
+        signature.to_bytes().into()
+    }
 }
 
 impl RsaPrivateTokenKey {
