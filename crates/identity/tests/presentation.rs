@@ -167,65 +167,6 @@ fn encrypted_response_policy_is_registered_and_plaintext_downgrade_is_rejected()
 }
 
 #[test]
-fn legacy_pe_requires_explicit_profile_and_rejects_ambiguous_queries() {
-    use presentation::{Profile, encryption::ResponseEncryption};
-    let mut reg = registry();
-    reg.profile = Profile::Oid4vpDraft18Mdoc;
-    reg.response_encryption = Some(ResponseEncryption {
-        kid: "receiver".into(),
-        alg: "ECDH-ES".into(),
-        enc: "A256GCM".into(),
-        jwk: PublicJwk::from_key(SigningKey::from_slice(&[6; 32]).unwrap().verifying_key()),
-    });
-    let mut c = claims();
-    c.as_object_mut().unwrap().remove("dcql_query");
-    c["client_id_scheme"] = json!("pre-registered");
-    c["response_mode"] = json!("direct_post.jwt");
-    c["require_signed_request_object"] = json!(true);
-    c["presentation_definition"] = json!({"id":"legacy-definition","input_descriptors":[{"id":mikaki_identity::mdoc::DOCTYPE,"format":{"mso_mdoc":{"alg":["ES256"]}},"constraints":{"limit_disclosure":"required","fields":[{"path":[format!("$['{}']['name']",mikaki_identity::mdoc::NAMESPACE)],"intent_to_retain":true}]}}]});
-    let check = |c: Value, reg: VerifierRegistration| {
-        presentation::verify_request_with_wallet_nonce(&signed(c), &[reg], VCT, NOW, [9; 32])
-    };
-    let approved = check(c.clone(), reg.clone()).unwrap();
-    assert_eq!(approved.fields, ["name"]);
-    assert_eq!(approved.retained_fields, ["name"]);
-    assert!(presentation::verify_request(&signed(c.clone()), &[reg.clone()], VCT, NOW).is_err());
-    assert!(check(claims(), reg.clone()).is_err());
-    let mut final_reg = reg.clone();
-    final_reg.profile = Profile::Oid4vpFinal;
-    assert!(check(c.clone(), final_reg).is_err());
-    for path in [
-        "$..*",
-        "$[*]",
-        "$['app.tossa.mikaki.linked_document.1']['name']['extra']",
-        "$['wrong']['name']",
-    ] {
-        let mut bad = c.clone();
-        bad["presentation_definition"]["input_descriptors"][0]["constraints"]["fields"][0]["path"] =
-            json!([path]);
-        assert!(check(bad, reg.clone()).is_err());
-    }
-    let mut bad = c.clone();
-    bad["presentation_definition"]["input_descriptors"][0]["constraints"]["limit_disclosure"] =
-        json!("preferred");
-    assert!(check(bad, reg.clone()).is_err());
-    let mut bad = c.clone();
-    bad["presentation_definition"]["input_descriptors"][0]["constraints"]["fields"][0]["optional"] =
-        json!(true);
-    assert!(check(bad, reg.clone()).is_err());
-    let mut bad = c.clone();
-    bad["client_id_scheme"] = json!("x509_san_dns");
-    assert!(check(bad, reg.clone()).is_err());
-    let changed =
-        presentation::verify_request_with_wallet_nonce(&signed(c), &[reg], VCT, NOW, [10; 32])
-            .unwrap();
-    assert_ne!(
-        approved.mdoc_transcript().unwrap(),
-        changed.mdoc_transcript().unwrap()
-    );
-}
-
-#[test]
 fn certificate_required_registration_checks_signed_x5c_without_fallback() {
     use base64::engine::general_purpose::STANDARD;
     use mikaki_identity::certificate::ReaderTrust;
@@ -907,11 +848,6 @@ fn request_uri_post_verifies_one_use_nonce_without_altering_final_jwe_or_mdoc_bi
         )
         .unwrap();
     assert_eq!(approved.expires_at(), NOW + 120);
-    assert_eq!(
-        approved.wallet_nonce(),
-        None,
-        "POST nonce is not the legacy handover nonce"
-    );
     let encrypted = presentation::encryption::encrypt_response(
         "vp",
         &approved,

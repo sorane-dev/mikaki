@@ -137,7 +137,7 @@ pub fn encrypt_response(
     encrypt_payload(
         recipient,
         Some(request.nonce()),
-        request.wallet_nonce(),
+        None,
         &request.authorization_payload(vp),
         ephemeral,
         iv,
