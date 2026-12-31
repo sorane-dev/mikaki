@@ -1894,6 +1894,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
     const keyset = await worker.fetch(`${issuer}/jwks`);
     assert.equal(keyset.status, 200);
     assert.equal(((await keyset.json()) as any).keys[0].d, undefined);
+    await DB.prepare("UPDATE account_security SET epoch=1 WHERE account_id='owner'").run();
     // Exercise link_only intake (ADR 0020): no holder_jwk, no poll_secret, link-only approval.
     assert.equal(
       (
@@ -1989,7 +1990,6 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
       ),
     );
     // Exercise PAR and DPoP independently of the opt-in upstream SDK test.
-    await DB.prepare("UPDATE account_security SET epoch=1 WHERE account_id='owner'").run();
     const parDocument = await start(f.makeMnc());
     await approve(parDocument, 'link');
     const verifier = secret();
