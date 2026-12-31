@@ -2082,6 +2082,13 @@ async fn userinfo_route_inner(
     {
         return unauthorized();
     }
+    let accept_jwt = request.headers().get("accept")?.is_some_and(|header| {
+        header.split(',').any(|part| {
+            part.split(';')
+                .next()
+                .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/jwt"))
+        })
+    });
     let token_hash = URL_SAFE_NO_PAD.encode(Sha256::digest(token.as_bytes()));
     let now_ms = js_sys::Date::now();
     if !now_ms.is_finite() || now_ms < 0.0 {
@@ -2186,7 +2193,8 @@ async fn userinfo_route_inner(
             return invalid_proof();
         };
         if let Some(response) =
-            identity::age_request::userinfo(&context.env, &db, &token_hash, &sub).await?
+            identity::age_request::userinfo(&context.env, &db, &token_hash, &sub, accept_jwt)
+                .await?
         {
             return Ok(response);
         }
@@ -2221,7 +2229,8 @@ async fn userinfo_route_inner(
         return unauthorized();
     };
     if let Some(response) =
-        identity::age_request::userinfo(&context.env, &db, &token_hash, &subject.sub).await?
+        identity::age_request::userinfo(&context.env, &db, &token_hash, &subject.sub, accept_jwt)
+            .await?
     {
         return Ok(response);
     }
