@@ -13,6 +13,12 @@
   "vars": {
     "MIKAKI_DEPLOYMENT_PROFILE": "conformance"
   },
+  "services": [
+    {
+      "binding": "USERINFO_CLAIMS",
+      "service": "mikaki-userinfo-claim-conformance"
+    }
+  ],
   "queues": {
     "producers": [
       { "binding": "LOGOUT_QUEUE", "queue": "mikaki-logout-wakeups-conformance", "remote": false }

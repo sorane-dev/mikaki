@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-const suite = 'https://localhost:8443';
+const suite = (process.env.MIKAKI_OIDF_SUITE_URL ?? 'https://localhost:8443').replace(/\/+$/, '');
 const moduleName = process.argv[2] ?? 'oidcc-server';
 const signCount = Number(process.argv[3] ?? '1');
 const planName = process.argv[4] ?? 'oidcc-basic-certification-test-plan';
@@ -205,19 +205,40 @@ try {
                 authenticatorId,
                 enabled: true,
               });
-              if (new URL(page.url()).pathname === '/login') {
-                await page
-                  .locator('#passkey')
-                  .click({ timeout: 5000 })
-                  .catch((error) => {
-                    if (new URL(page.url()).pathname === '/login') throw error;
-                  });
+              try {
+                if (new URL(page.url()).pathname === '/login') {
+                  await page
+                    .locator('#passkey')
+                    .click({ timeout: 5000 })
+                    .catch((error) => {
+                      if (new URL(page.url()).pathname === '/login') throw error;
+                    });
+                }
+                const loginDeadline = Date.now() + 30_000;
+                while (Date.now() < loginDeadline && new URL(page.url()).pathname === '/login') {
+                  if (
+                    await page
+                      .locator('#connection-approve')
+                      .isVisible()
+                      .catch(() => false)
+                  ) {
+                    await page.locator('#connection-approve').click({ timeout: 5000 });
+                    await page.waitForURL((target) => target.pathname !== '/login', {
+                      timeout: 30_000,
+                    });
+                    break;
+                  }
+                  await page.waitForTimeout(200);
+                }
+                if (new URL(page.url()).pathname === '/login') {
+                  throw new Error('Login page did not redirect within 30000ms');
+                }
+              } finally {
+                await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {
+                  authenticatorId,
+                  enabled: false,
+                });
               }
-              await page.waitForURL((target) => target.pathname !== '/login', { timeout: 30_000 });
-              await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {
-                authenticatorId,
-                enabled: false,
-              });
             }
           }
           if (
@@ -311,6 +332,28 @@ try {
     JSON.stringify(summary, null, 2),
     { mode: 0o600 },
   );
+  if (process.env.MIKAKI_OIDF_SUMMARY_PATH) {
+    const rawServer = await api('/api/server').catch(() => null);
+    const serverObj =
+      rawServer && typeof rawServer === 'object' && !Array.isArray(rawServer)
+        ? (rawServer as Record<string, unknown>)
+        : {};
+    const serverInfo = {
+      version: typeof serverObj.version === 'string' ? serverObj.version : null,
+      revision: typeof serverObj.revision === 'string' ? serverObj.revision : null,
+      tag: typeof serverObj.tag === 'string' ? serverObj.tag : null,
+      build_time: typeof serverObj.build_time === 'string' ? serverObj.build_time : null,
+    };
+    await writeFile(
+      process.env.MIKAKI_OIDF_SUMMARY_PATH,
+      JSON.stringify(
+        { planId: plan.id, planName, variant, suite: serverInfo, results: summary },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  }
   console.log('summary:', summary);
   if (
     summary.some(

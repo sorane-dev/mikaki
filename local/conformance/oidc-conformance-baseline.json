@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "suite": {
+    "expectedVersion": "5.3.1",
+    "image": "registry.gitlab.com/openid/conformance-suite@sha256:69495f453a920c262f66e5e72abd12501c33e05ce88051cddf300c00621a4d70"
+  },
+  "plans": {
+    "config": {
+      "planName": "oidcc-config-certification-test-plan",
+      "displayName": "OIDC Config OP",
+      "fixtureProfile": "conformance",
+      "requiresBackchannelTlsException": false,
+      "variant": {},
+      "expectedTotalModules": 1,
+      "defaultExpectedResult": "PASSED",
+      "expectedModules": ["oidcc-discovery-endpoint-verification"],
+      "expectedNonPassModules": {},
+      "smokeModules": ["oidcc-discovery-endpoint-verification"]
+    },
+    "basic": {
+      "planName": "oidcc-basic-certification-test-plan",
+      "displayName": "OIDC Basic OP",
+      "fixtureProfile": "conformance",
+      "requiresBackchannelTlsException": false,
+      "variant": {
+        "server_metadata": "discovery",
+        "client_registration": "static_client"
+      },
+      "expectedTotalModules": 35,
+      "defaultExpectedResult": "PASSED",
+      "expectedModules": [
+        "oidcc-server",
+        "oidcc-response-type-missing",
+        "oidcc-userinfo-get",
+        "oidcc-userinfo-post-header",
+        "oidcc-userinfo-post-body",
+        "oidcc-ensure-request-without-nonce-succeeds-for-code-flow",
+        "oidcc-scope-profile",
+        "oidcc-scope-email",
+        "oidcc-scope-address",
+        "oidcc-scope-phone",
+        "oidcc-scope-all",
+        "oidcc-alternate-happy-flow",
+        "oidcc-display-page",
+        "oidcc-display-popup",
+        "oidcc-prompt-login",
+        "oidcc-prompt-none-not-logged-in",
+        "oidcc-prompt-none-logged-in",
+        "oidcc-max-age-1",
+        "oidcc-max-age-10000",
+        "oidcc-ensure-request-with-unknown-parameter-succeeds",
+        "oidcc-id-token-hint",
+        "oidcc-login-hint",
+        "oidcc-ui-locales",
+        "oidcc-claims-locales",
+        "oidcc-ensure-request-with-acr-values-succeeds",
+        "oidcc-codereuse",
+        "oidcc-codereuse-30seconds",
+        "oidcc-ensure-registered-redirect-uri",
+        "oidcc-ensure-post-request-succeeds",
+        "oidcc-server-client-secret-post",
+        "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
+        "oidcc-claims-essential",
+        "oidcc-ensure-request-object-with-redirect-uri",
+        "oidcc-refresh-token",
+        "oidcc-ensure-request-with-valid-pkce-succeeds"
+      ],
+      "expectedNonPassModules": {
+        "oidcc-prompt-login": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded passkey authentication prompt screenshot."
+        },
+        "oidcc-max-age-1": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded re-authentication prompt screenshot."
+        },
+        "oidcc-ensure-registered-redirect-uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded unregistered redirect URI error page screenshot."
+        },
+        "oidcc-ensure-request-object-with-redirect-uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded unregistered redirect URI error page screenshot."
+        },
+        "oidcc-claims-essential": {
+          "result": "WARNING",
+          "reason": "Voluntary name claim is not released without Vault attribute consent; no placeholder value is fabricated."
+        },
+        "oidcc-scope-profile": {
+          "result": "SKIPPED",
+          "reason": "Optional scope is not advertised by this conformance profile."
+        },
+        "oidcc-scope-email": {
+          "result": "SKIPPED",
+          "reason": "Optional scope is not advertised by this conformance profile."
+        },
+        "oidcc-scope-address": {
+          "result": "SKIPPED",
+          "reason": "Optional scope is not advertised by this conformance profile."
+        },
+        "oidcc-scope-phone": {
+          "result": "SKIPPED",
+          "reason": "Optional scope is not advertised by this conformance profile."
+        },
+        "oidcc-scope-all": {
+          "result": "SKIPPED",
+          "reason": "Optional scopes are not advertised by this conformance profile."
+        },
+        "oidcc-alternate-happy-flow": {
+          "result": "SKIPPED",
+          "reason": "Optional alternate profile claims are not advertised by this conformance profile."
+        },
+        "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported": {
+          "result": "SKIPPED",
+          "reason": "Request objects are not supported by this conformance profile."
+        },
+        "oidcc-refresh-token": {
+          "result": "SKIPPED",
+          "reason": "Refresh tokens are not issued by this conformance profile."
+        }
+      },
+      "smokeModules": [
+        "oidcc-server",
+        "oidcc-userinfo-get",
+        "oidcc-userinfo-post-body",
+        "oidcc-prompt-none-not-logged-in",
+        "oidcc-prompt-none-logged-in",
+        "oidcc-codereuse",
+        "oidcc-server-client-secret-post",
+        "oidcc-ensure-request-with-valid-pkce-succeeds"
+      ]
+    },
+    "rp-initiated-logout": {
+      "planName": "oidcc-rp-initiated-logout-certification-test-plan",
+      "displayName": "OIDC RP-Initiated Logout",
+      "fixtureProfile": "conformance",
+      "requiresBackchannelTlsException": false,
+      "variant": {
+        "response_type": "code",
+        "client_registration": "static_client"
+      },
+      "expectedTotalModules": 11,
+      "defaultExpectedResult": "PASSED",
+      "expectedModules": [
+        "oidcc-rp-initiated-logout-discovery-endpoint-verification",
+        "oidcc-rp-initiated-logout",
+        "oidcc-rp-initiated-logout-no-state",
+        "oidcc-rp-initiated-logout-bad-post-logout-redirect-uri",
+        "oidcc-rp-initiated-logout-modified-id-token-hint",
+        "oidcc-rp-initiated-logout-no-id-token-hint",
+        "oidcc-rp-initiated-logout-no-params",
+        "oidcc-rp-initiated-logout-no-post-logout-redirect-uri",
+        "oidcc-rp-initiated-logout-only-state",
+        "oidcc-rp-initiated-logout-query-added-to-post-logout-redirect-uri",
+        "oidcc-rp-initiated-logout-bad-id-token-hint"
+      ],
+      "expectedNonPassModules": {
+        "oidcc-rp-initiated-logout-bad-post-logout-redirect-uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout error page screenshot."
+        },
+        "oidcc-rp-initiated-logout-modified-id-token-hint": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout error page screenshot."
+        },
+        "oidcc-rp-initiated-logout-no-id-token-hint": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout error page screenshot."
+        },
+        "oidcc-rp-initiated-logout-no-params": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout confirmation/completion page screenshot."
+        },
+        "oidcc-rp-initiated-logout-no-post-logout-redirect-uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout completion page screenshot."
+        },
+        "oidcc-rp-initiated-logout-only-state": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout completion page screenshot."
+        },
+        "oidcc-rp-initiated-logout-query-added-to-post-logout-redirect-uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout error page screenshot."
+        },
+        "oidcc-rp-initiated-logout-bad-id-token-hint": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded logout error page screenshot."
+        }
+      },
+      "smokeModules": [
+        "oidcc-rp-initiated-logout-discovery-endpoint-verification",
+        "oidcc-rp-initiated-logout",
+        "oidcc-rp-initiated-logout-no-state"
+      ]
+    },
+    "backchannel-logout": {
+      "planName": "oidcc-backchannel-rp-initiated-logout-certification-test-plan",
+      "displayName": "OIDC Back-Channel Logout",
+      "fixtureProfile": "conformance",
+      "requiresBackchannelTlsException": true,
+      "variant": {
+        "response_type": "code",
+        "client_registration": "static_client"
+      },
+      "expectedTotalModules": 2,
+      "defaultExpectedResult": "PASSED",
+      "expectedModules": [
+        "oidcc-backchannel-logout-discovery-endpoint-verification",
+        "oidcc-backchannel-rp-initiated-logout"
+      ],
+      "expectedNonPassModules": {},
+      "smokeModules": [
+        "oidcc-backchannel-logout-discovery-endpoint-verification",
+        "oidcc-backchannel-rp-initiated-logout"
+      ]
+    },
+    "fapi2": {
+      "planName": "fapi2-security-profile-final-test-plan",
+      "displayName": "FAPI 2.0 Final AS (OIDC)",
+      "fixtureProfile": "fapi2",
+      "requiresBackchannelTlsException": false,
+      "variant": {
+        "fapi_profile": "plain_fapi",
+        "client_auth_type": "private_key_jwt",
+        "sender_constrain": "dpop",
+        "authorization_request_type": "simple",
+        "openid": "openid_connect"
+      },
+      "expectedTotalModules": 52,
+      "defaultExpectedResult": "PASSED",
+      "expectedModules": null,
+      "expectedNonPassModules": {
+        "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded direct-authorization-without-PAR error page screenshot."
+        },
+        "fapi2-security-profile-final-par-attempt-reuse-request_uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded reused PAR request_uri error page screenshot."
+        },
+        "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded expired PAR request_uri error page screenshot after 300s wait."
+        },
+        "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded wrong-client PAR request_uri error page screenshot."
+        },
+        "fapi2-security-profile-final-test-claims-parameter-identity-claims": {
+          "result": "SKIPPED",
+          "reason": "Discovery advertises claims_parameter_supported: false; PAR rejects the claims parameter."
+        },
+        "fapi2-security-profile-final-ensure-signed-client-assertion-with-RS256-fails": {
+          "result": "SKIPPED",
+          "reason": "ES256-only client key registration; suite allows skipping the RSA RS256 negative test."
+        },
+        "fapi2-security-profile-final-refresh-token": {
+          "result": "SKIPPED",
+          "reason": "Refresh tokens are not issued; discovery advertises authorization_code only."
+        }
+      },
+      "smokeModules": [
+        "fapi2-security-profile-final-discovery-end-point-verification",
+        "fapi2-security-profile-final-happy-flow",
+        "fapi2-security-profile-final-user-rejects-authentication",
+        "fapi2-security-profile-final-ensure-dpopproof-at-par-endpoint-binding-success",
+        "fapi2-security-profile-final-ensure-mismatched-dpop-jkt-fails",
+        "fapi2-security-profile-final-par-ensure-pkce-required",
+        "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
+        "fapi2-security-profile-final-dpop-negative-tests"
+      ]
+    }
+  }
+}

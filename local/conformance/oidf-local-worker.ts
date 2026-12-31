@@ -46,6 +46,9 @@ const harness = createTestHarness({
       vars: { MIKAKI_ISSUER: issuer, ...(fapi ? { MIKAKI_DEPLOYMENT_PROFILE: 'fapi2' } : {}) },
       secrets: { OP_PRIVATE_JWK: JSON.stringify(privateJwk) },
     },
+    {
+      configPath: new URL('./wrangler.oidf-userinfo-claims.jsonc', import.meta.url).pathname,
+    },
   ],
 });
 let server: ReturnType<typeof createServer> | undefined;
@@ -350,7 +353,12 @@ try {
             ? { body: Readable.toWeb(incoming), duplex: 'half' }
             : {}),
         });
-        outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+        const responseHeaders: Record<string, string | string[]> = Object.fromEntries(
+          response.headers,
+        );
+        const setCookies = response.headers.getSetCookie();
+        if (setCookies.length > 0) responseHeaders['set-cookie'] = setCookies;
+        outgoing.writeHead(response.status, responseHeaders);
         if (response.body) Readable.fromWeb(response.body).pipe(outgoing);
         else outgoing.end();
       } catch (error) {
