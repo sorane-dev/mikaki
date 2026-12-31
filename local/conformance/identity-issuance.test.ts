@@ -348,7 +348,10 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
     },
   });
   let crlServer: Awaited<ReturnType<typeof startDisposableCrlServer>> | undefined;
-  let signingCertificates: Record<string, { chain: string[]; trust_anchors: string[] }>;
+  let signingCertificates: Record<
+    string,
+    { readonly chain: readonly string[]; readonly trust_anchors: readonly string[] }
+  >;
   if (process.env.MIKAKI_OIDF_WALLET_SUITE === '1') {
     crlServer = await startDisposableCrlServer();
     const pki = await credentialPki(
