@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createServer } from 'node:https';
 import { createHash, X509Certificate } from 'node:crypto';
 import { decodeJwt, decodeProtectedHeader, type JWK } from 'jose';
+import { assertAllowedEudiCheckout } from './support/eudi-checkout.ts';
 import { issuedWalletVerifier } from './support/issued-wallet-presentation.ts';
 import { decodeCbor, embedded, field } from './support/mdoc-test.ts';
 
@@ -18,7 +19,7 @@ test(
   'pinned eudi-dev strict HAIP Wallet retrieves signed requests and posts independently verified encrypted SD-JWT/mdoc responses',
   { skip: !checkout, timeout: 180000 },
   async () => {
-    assert.ok(checkout!.startsWith('/private/tmp/'));
+    assertAllowedEudiCheckout(checkout!);
     assert.equal(
       (await run('git', ['rev-parse', 'HEAD'], { cwd: checkout })).stdout.trim(),
       commit,
@@ -238,6 +239,7 @@ test(
         formats.push(format);
       }
       assert.deepEqual(formats, ['dc+sd-jwt', 'mso_mdoc']);
+      await mkdir('local/generated', { recursive: true, mode: 0o700 });
       await writeFile(
         'local/generated/eudi-wallet-summary.json',
         JSON.stringify(

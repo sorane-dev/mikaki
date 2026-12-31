@@ -146,6 +146,8 @@ docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compos
 
 CI uploads only sanitized `result.json` and `summary.md` reports; private configs, disposable PKI keys, and raw suite logs remain ignored under `local/generated/` and are never uploaded. Passing this workflow is isolated local-suite regression evidence, not full HAIP certification, physical Wallet verification, or production trust qualification.
 
+The same workflow also runs an `eudi-interop` job against pinned `dominikschlosser/eudi-dev` (`7129ed52ab5f39d657f3c48cd595d5343c7f420c`), executing [eudi-issuance.test.ts](eudi-issuance.test.ts) (unmodified `public` and `haip-attestation` certificate-purpose rejection, plus software-attester patched `haip-dedicated-attester` and `haip-dedicated-jwt`) and [eudi-wallet.test.ts](eudi-wallet.test.ts). Only the five sanitized `eudi-*-summary.json` reports are copied into artifacts; unmodified CLI evidence and patched software-attester evidence remain strictly distinguished, and host CLI interop does not establish hardware-backed attestation or physical-device custody.
+
 ## Managed restart and physical checks (2026-09-29)
 
 ```sh
