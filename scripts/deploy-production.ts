@@ -25,7 +25,6 @@ import { identityTestTrust, productionIdentityTestProfile } from './identity-tes
 import { assertIdentityHaipSecrets } from './identity-haip-profile.ts';
 import {
   assertClosedProductionCopyGraph,
-  assertCopyCompanionsPresent,
   closedCopyDeployment,
 } from './production-work-copy-graph.ts';
 
@@ -505,7 +504,6 @@ async function main() {
     Array.isArray(roster.result) && roster.result.length <= 100,
     'Bounded checkpoint resource inventory required',
   );
-  if (copyBindingsStaged) assertCopyCompanionsPresent(roster.result);
   const checkpointPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/${PRODUCTION_WORK_TARGET.checkpoint}`;
   let priorNamespace: string | null = null;
   if (roster.result.some(({ id }) => id === PRODUCTION_WORK_TARGET.checkpoint)) {

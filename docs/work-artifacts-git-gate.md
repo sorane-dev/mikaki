@@ -17,7 +17,7 @@ preparation state, key/fingerprint/floor and independent OP checkpoint are check
 Only SHA-1 Git repositories are supported by this increment. Inputs cannot select
 a URL, local directory, ref, pack, token or wrapping secret.
 
-The [opaque gate](../crates/work-effect-worker/git.ts) accepts only an attempt ID
+The opaque gate (`crates/work-effect-worker/git.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) accepts only an attempt ID
 on a named private binding; the default handler returns 404. Its distinct Native `WorkGitStore` facade uses `/git-effect`, while cleanup
 uses the separately bound mint-only facade. Its independent
 checkpoint records one immutable Git plan inside the existing permanent mint
@@ -40,7 +40,7 @@ fallback. Rust owns zeroizing secret/header buffers; JavaScript strings do not
 guarantee memory erasure. The transport and Git host are trusted secret-bearing
 components and need private ingress with no header/body logging.
 
-The [physical bridge](../crates/work-effect-worker/git-transport.ts) checks the
+The physical bridge (`crates/work-effect-worker/git-transport.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) checks the
 independent Git plan, exact Artifacts ID/name/remote/default branch/initial-attempt
 description and complete bounded token inventory before and after the host call.
 The stored observed token must be the only active token and match scope/expiry.
@@ -49,7 +49,7 @@ Git response body or arbitrary host error. Callers cannot select the executor UR
 
 ## Actual Git data
 
-The [trusted host adapter](../scripts/work-git-executor.ts) uses an explicit,
+The trusted host adapter (`scripts/work-git-executor.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) uses an explicit,
 immutable registry keyed by disclosure digest and role. A registered directory
 must independently match Native's commit/tree and supported full Git source
 rules. The code copy includes exactly the reachable history; the snapshot source
@@ -57,7 +57,7 @@ is the previously built selected-content repository with one parentless commit.
 There is no checkout, import/fork, source discovery, persistent credential helper,
 remote configuration, hook, tag/mirror upload or owner-supplied command.
 
-[Upload](../scripts/work-git-upload.ts) checks an empty receive-pack advertisement,
+Upload (`scripts/work-git-upload.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) checks an empty receive-pack advertisement,
 builds the exact commit closure using local `pack-objects`, and sends a create-only
 update from the all-zero old OID to the fixed branch. It uses one explicit HTTPS
 POST with a fresh non-pooled connection, TLS verification, absolute timeout,
@@ -67,7 +67,7 @@ the remote copy. HTTP 200 alone is insufficient. Qualification discovered that
 Git CLI push can internally resend after response loss; productive push therefore
 does not use that CLI transport.
 
-[Readback](../scripts/work-git-readback.ts) uses a separate read credential only
+Readback (`scripts/work-git-readback.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) uses a separate read credential only
 after the same repository's independent upload result and strong bearer-refusal
 closure are retained. It checks the exact complete advertised branch set, fetches
 the fixed commit without thin-pack/sideband negotiation, and checks the refs again.
@@ -121,13 +121,13 @@ and unobserved/missing-custody recovery remain separate gates.
 
 ## Qualification
 
-[24 Git gate cases](../local/conformance/work-git-gate.test.ts) cover task history,
+24 Git gate cases (`local/conformance/work-git-gate.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) cover task history,
 selected parentless snapshot, one upload and independent fresh readback, sequential
 refusal closure, restart/whole-D1 restore, lost accepted push/Native/admission/
 consumption/result replies, redirects/unavailability, malformed reports, corrupt
 packs, extra refs, before/after-admission owner/source/key/checkpoint loss,
 immutable metadata substitution, absent upload evidence and opaque/RPC boundaries.
-[Three pack cases](../scripts/work-git-pack.test.ts) additionally exercise malformed
+Three pack cases (`scripts/work-git-pack.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) additionally exercise malformed
 bounds/compression/checksums and real strict indexing of REF/OFS delta packs.
 Run `npm run test:work-delegation` for the integrated regression; final build and
 boundary results are recorded in the [implementation plan](work-delegation-implementation.md).

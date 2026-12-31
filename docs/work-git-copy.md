@@ -1,7 +1,7 @@
 # Fixed Git copy payload and independent readback
 
 M6c1 provides the trusted local copy core in
-[work-git-copy.ts](../scripts/work-git-copy.ts). It performs no network I/O,
+work-git-copy.ts (`scripts/work-git-copy.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)). It performs no network I/O,
 credential decryption, Native admission, preparation verification or grant
 issuance. The [private productive broker](work-artifacts-git-gate.md) connects this core to Native custody and independent admission.
 
@@ -54,7 +54,7 @@ is never owner consent, a credential getter or workload authority.
 ## Qualification
 
 `npm run test:work-copy` passes **17 cases** in
-[work-git-copy.test.ts](../scripts/work-git-copy.test.ts). Actual Git receive-pack
+work-git-copy.test.ts (`scripts/work-git-copy.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)). Actual Git receive-pack
 consumes the generated body, then actual Git fetch restores into an independent
 fresh repository. Both roles preserve the exact selected graph. Tests cover
 required code history, exclusion of unselected context/history and unrelated

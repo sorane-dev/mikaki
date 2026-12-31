@@ -1,4 +1,14 @@
 {
-  "extends": "../work-source-worker/tsconfig.json",
-  "include": ["worker.ts", "../../node_modules/@cloudflare/workers-types/index.d.ts"]
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "ESNext.Disposable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "include": ["worker.ts", "protocol.ts", "../../node_modules/@cloudflare/workers-types/index.d.ts"]
 }

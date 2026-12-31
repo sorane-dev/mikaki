@@ -152,7 +152,7 @@ checks and can finish after the selection closes or changes. Activation never
 replaces current owner/session/source/expiry, consent, key or checkpoint checks.
 
 `copyOPActivationConfiguration` in
-[work-copy-op-activation.ts](../scripts/work-copy-op-activation.ts) derives the
+work-copy-op-activation.ts (`scripts/work-copy-op-activation.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) derives the
 full OP configuration from its externally pinned closed baseline, target and
 Native disclosure. It changes only the six copy gates and these two activation
 selectors, preserving all routes, bindings, storage, secret names and other
