@@ -45,6 +45,7 @@ Start with [architecture](architecture.md) for responsibilities and trust bounda
 | Vault implementation gaps | [Fit/gap matrix, dependencies, and acceptance backlog](vault-fit-gap.md) |
 | Connect a remote MCP client through OAuth | [Preregistered public-client profile, consent and qualification gates](agent-oauth.md) |
 | Bounded delegation consent model (#352) | [Separated consent records, RFC 9396 narrowing, TS 27560/DPV & Grant Management mapping](delegation-consent-model.md) |
+| Identity Assurance trust framework (ADR 0020) | [`ic-document-pa/v1` assurance limits, V1 claim matrix & Discovery gate](trust-framework-ic-document-pa-v1.md) |
 | Save an approved AI suggestion | [Verified encrypted commit, atomicity and retry/recovery](vault-approved-commit.md) |
 | Typed attribute proposals | [Explicit capability, exact review and domain authority](vault-attribute-proposals.md), [ADR 0013](adr/0013-agent-proposal-authority.md) |
 | Typed owner data | [Encrypted note schema, validation, import/export and provenance](vault-typed-attributes.md) |

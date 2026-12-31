@@ -1,0 +1,663 @@
+//! Portable OID4IDA 1.0 `verified_claims` minimal profile (ADR 0020 Stage 3).
+//!
+//! Maps verified static card evidence (`MyNumberCard`, `DrivingLicense`) and
+//! CSCA/CRL-verified Japanese passport evidence (`DG1`, optional `DG11`) into a
+//! standard UserInfo `verified_claims` object under the honest trust framework
+//! `https://mikaki.org/trust-framework/ic-document-pa/v1`.
+//!
+//! Pure, Wasm-safe, and free of HTTP, D1, wall-clock time, and randomness.
+//! This module does not advertise Discovery support or wire `/par`/`/userinfo`.
+
+use crate::{
+    card::{DocumentType, valid_date},
+    claim_profile,
+    evidence::{TrustedKey, VerifiedDocument, date_end},
+    passport,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use zeroize::Zeroize;
+
+pub const TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1: &str =
+    "https://mikaki.org/trust-framework/ic-document-pa/v1";
+pub const MAX_REQUEST_BYTES: usize = 4096;
+pub const MAX_CLAIMS: usize = 8;
+const MAX_FRAMEWORK_VALUES: usize = 8;
+const MAX_AGE_SECONDS: u64 = 315_360_000;
+const MAX_RFC3339_UNIX: u64 = 253_402_300_799; // 9999-12-31T23:59:59Z
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    InvalidRequest,
+    UnsupportedTrustFramework,
+    ConsentRequired,
+    ClaimUnavailable,
+    EvidenceExpired,
+    InvalidEvidence,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}",
+            match self {
+                Self::InvalidRequest => "invalid_verified_claims_request",
+                Self::UnsupportedTrustFramework => "unsupported_trust_framework",
+                Self::ConsentRequired => "verified_claims_consent_required",
+                Self::ClaimUnavailable => "verified_claim_unavailable",
+                Self::EvidenceExpired => "verified_evidence_expired",
+                Self::InvalidEvidence => "invalid_verified_evidence",
+            }
+        )
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Normalized V1 claim set for UserInfo `verified_claims` (ADR 0020 Stage 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifiedClaimName {
+    #[serde(rename = "age_over_18")]
+    AgeOver18,
+    #[serde(rename = "age_over_20")]
+    AgeOver20,
+    Birthdate,
+    Name,
+    Address,
+    Gender,
+    Nationality,
+    DocumentExpiryDate,
+}
+
+impl VerifiedClaimName {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AgeOver18 => "age_over_18",
+            Self::AgeOver20 => "age_over_20",
+            Self::Birthdate => "birthdate",
+            Self::Name => "name",
+            Self::Address => "address",
+            Self::Gender => "gender",
+            Self::Nationality => "nationality",
+            Self::DocumentExpiryDate => "document_expiry_date",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "age_over_18" => Some(Self::AgeOver18),
+            "age_over_20" => Some(Self::AgeOver20),
+            "birthdate" => Some(Self::Birthdate),
+            "name" => Some(Self::Name),
+            "address" => Some(Self::Address),
+            "gender" => Some(Self::Gender),
+            "nationality" => Some(Self::Nationality),
+            "document_expiry_date" => Some(Self::DocumentExpiryDate),
+            _ => None,
+        }
+    }
+
+    const fn is_age_predicate(self) -> bool {
+        matches!(self, Self::AgeOver18 | Self::AgeOver20)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawClaimsParameter {
+    userinfo: RawUserInfo,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawUserInfo {
+    verified_claims: RawVerifiedClaims,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVerifiedClaims {
+    verification: RawVerification,
+    claims: BTreeMap<String, Option<RawClaimConstraint>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVerification {
+    trust_framework: Value,
+    #[serde(default)]
+    time: Option<RawTimeConstraint>,
+    #[serde(default)]
+    evidence: Option<Vec<RawEvidenceConstraint>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTimeConstraint {
+    #[serde(default)]
+    max_age: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEvidenceConstraint {
+    #[serde(rename = "type", default)]
+    kind: Option<RawEvidenceType>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEvidenceType {
+    #[serde(default)]
+    value: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFrameworkConstraint {
+    #[serde(default)]
+    value: Option<String>,
+    #[serde(default)]
+    values: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawClaimConstraint {
+    #[serde(default, deserialize_with = "deserialize_non_null_bool")]
+    essential: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_non_null_bool")]
+    value: Option<bool>,
+}
+
+fn deserialize_non_null_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    bool::deserialize(deserializer).map(Some)
+}
+
+fn validate_trust_framework(raw: Value) -> Result<(), Error> {
+    if raw.is_null() {
+        return Ok(());
+    }
+    let parsed: RawFrameworkConstraint =
+        serde_json::from_value(raw).map_err(|_| Error::InvalidRequest)?;
+    match (parsed.value, parsed.values) {
+        (Some(value), None) => {
+            if value == TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1 {
+                Ok(())
+            } else {
+                Err(Error::UnsupportedTrustFramework)
+            }
+        }
+        (None, Some(values)) => {
+            if values.is_empty() || values.len() > MAX_FRAMEWORK_VALUES {
+                return Err(Error::InvalidRequest);
+            }
+            if values
+                .iter()
+                .any(|v| v == TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1)
+            {
+                Ok(())
+            } else {
+                Err(Error::UnsupportedTrustFramework)
+            }
+        }
+        _ => Err(Error::InvalidRequest),
+    }
+}
+
+/// Validated OID4IDA 1.0 UserInfo `verified_claims` request.
+/// Deliberately not `Deserialize`: callers must use `VerifiedClaimsRequest::parse`.
+///
+/// ```compile_fail
+/// let _: mikaki_identity::verified_claims::VerifiedClaimsRequest = serde_json::from_str("{}").unwrap();
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedClaimsRequest {
+    claims: Vec<(VerifiedClaimName, Option<bool>)>,
+    max_age: Option<u64>,
+}
+
+impl VerifiedClaimsRequest {
+    /// Strictly parses an OID4IDA 1.0 `claims` JSON parameter targeting UserInfo only.
+    pub fn parse(raw: &[u8]) -> Result<Self, Error> {
+        if raw.is_empty() || raw.len() > MAX_REQUEST_BYTES {
+            return Err(Error::InvalidRequest);
+        }
+        let parsed: RawClaimsParameter =
+            serde_json::from_slice(raw).map_err(|_| Error::InvalidRequest)?;
+        let vc = parsed.userinfo.verified_claims;
+        validate_trust_framework(vc.verification.trust_framework)?;
+
+        let max_age = match vc.verification.time {
+            None => None,
+            Some(time) => match time.max_age {
+                None => None,
+                Some(age) if (1..=MAX_AGE_SECONDS).contains(&age) => Some(age),
+                Some(_) => return Err(Error::InvalidRequest),
+            },
+        };
+
+        if let Some(evidence) = vc.verification.evidence {
+            if evidence.len() != 1 {
+                return Err(Error::InvalidRequest);
+            }
+            if let Some(kind) = &evidence[0].kind
+                && kind.value.as_deref() != Some("document")
+            {
+                return Err(Error::InvalidRequest);
+            }
+        }
+
+        if vc.claims.is_empty() || vc.claims.len() > MAX_CLAIMS {
+            return Err(Error::InvalidRequest);
+        }
+
+        let mut claims = Vec::with_capacity(vc.claims.len());
+        for (name, constraint) in vc.claims {
+            let Some(claim_name) = VerifiedClaimName::parse(&name) else {
+                return Err(Error::InvalidRequest);
+            };
+            let expected_value = match constraint {
+                None => None,
+                Some(c) => {
+                    if c.value.is_some() && !claim_name.is_age_predicate() {
+                        return Err(Error::InvalidRequest);
+                    }
+                    let _ = c.essential;
+                    c.value
+                }
+            };
+            claims.push((claim_name, expected_value));
+        }
+
+        Ok(Self { claims, max_age })
+    }
+
+    pub fn requested_claims(&self) -> Vec<VerifiedClaimName> {
+        self.claims.iter().map(|(claim, _)| *claim).collect()
+    }
+
+    pub fn requested_claim_names(&self) -> Vec<&'static str> {
+        self.claims
+            .iter()
+            .map(|(claim, _)| claim.as_str())
+            .collect()
+    }
+
+    pub fn max_age(&self) -> Option<u64> {
+        self.max_age
+    }
+
+    /// Projects the requested claims from an authoritative source with explicit per-claim consent.
+    /// Fails closed on expiry, missing consent, unavailable claim, or unmatched age predicate value.
+    pub fn project(
+        &self,
+        source: &VerifiedIdentitySource,
+        consented: &[VerifiedClaimName],
+        now: u64,
+    ) -> Result<VerifiedClaimsResponse, Error> {
+        if source.verified_at == 0 || source.verified_at > now || now >= source.evidence_valid_until
+        {
+            return Err(Error::EvidenceExpired);
+        }
+        if let Some(max_age) = self.max_age
+            && now.saturating_sub(source.verified_at) > max_age
+        {
+            return Err(Error::EvidenceExpired);
+        }
+
+        for (claim, _) in &self.claims {
+            if !consented.contains(claim) {
+                return Err(Error::ConsentRequired);
+            }
+        }
+
+        let mut projected = Map::with_capacity(self.claims.len());
+        for (claim, expected_bool) in &self.claims {
+            let value = match claim {
+                VerifiedClaimName::AgeOver18 | VerifiedClaimName::AgeOver20 => {
+                    let threshold = if *claim == VerifiedClaimName::AgeOver18 {
+                        18
+                    } else {
+                        20
+                    };
+                    let birthdate = source.birthdate.as_deref().ok_or(Error::ClaimUnavailable)?;
+                    let satisfied = claim_profile::age_over(birthdate, now, threshold)
+                        .ok_or(Error::ClaimUnavailable)?;
+                    if let Some(expected) = expected_bool
+                        && satisfied != *expected
+                    {
+                        return Err(Error::ClaimUnavailable);
+                    }
+                    Value::Bool(satisfied)
+                }
+                VerifiedClaimName::Birthdate => {
+                    let birthdate = source.birthdate.as_deref().ok_or(Error::ClaimUnavailable)?;
+                    Value::String(birthdate.to_owned())
+                }
+                VerifiedClaimName::Name => {
+                    let name = source.name.as_deref().ok_or(Error::ClaimUnavailable)?;
+                    Value::String(name.to_owned())
+                }
+                VerifiedClaimName::Address => {
+                    let address = source
+                        .address_formatted
+                        .as_deref()
+                        .ok_or(Error::ClaimUnavailable)?;
+                    json!({ "formatted": address })
+                }
+                VerifiedClaimName::Gender => {
+                    let gender = source.gender.as_deref().ok_or(Error::ClaimUnavailable)?;
+                    Value::String(gender.to_owned())
+                }
+                VerifiedClaimName::Nationality => {
+                    let nationality = source
+                        .nationality
+                        .as_deref()
+                        .ok_or(Error::ClaimUnavailable)?;
+                    Value::String(nationality.to_owned())
+                }
+                VerifiedClaimName::DocumentExpiryDate => {
+                    let expiry = source
+                        .document_expiry_date
+                        .as_deref()
+                        .ok_or(Error::ClaimUnavailable)?;
+                    Value::String(expiry.to_owned())
+                }
+            };
+            projected.insert(claim.as_str().to_owned(), value);
+        }
+
+        let mut document_details = Map::new();
+        let doc_type_str = match source.document_type {
+            DocumentType::Passport => "passport",
+            DocumentType::MyNumberCard => "idcard",
+            DocumentType::DrivingLicense => "driving_permit",
+        };
+        document_details.insert("type".into(), Value::String(doc_type_str.into()));
+        if let Some(expiry) = &source.document_expiry_date {
+            document_details.insert("date_of_expiry".into(), Value::String(expiry.clone()));
+        }
+
+        let mut mikaki_assurance = Map::new();
+        mikaki_assurance.insert(
+            "method".into(),
+            Value::String("passive_authentication_static_data".into()),
+        );
+        mikaki_assurance.insert(
+            "evidence_valid_until".into(),
+            Value::String(format_rfc3339_utc(source.evidence_valid_until)?),
+        );
+        mikaki_assurance.insert("live_possession_verified".into(), Value::Bool(false));
+        mikaki_assurance.insert("face_matching_verified".into(), Value::Bool(false));
+        mikaki_assurance.insert("government_ekyc".into(), Value::Bool(false));
+        if let Some(groups) = &source.checked_data_groups {
+            mikaki_assurance.insert("checked_data_groups".into(), json!(groups));
+        }
+
+        let verified_claims = json!({
+            "verification": {
+                "trust_framework": TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1,
+                "time": format_rfc3339_utc(source.verified_at)?,
+                "evidence": [{
+                    "type": "document",
+                    "validation_method": { "type": "crypt" },
+                    "document_details": Value::Object(document_details),
+                    "mikaki_assurance": Value::Object(mikaki_assurance),
+                }],
+            },
+            "claims": Value::Object(projected),
+        });
+
+        Ok(VerifiedClaimsResponse { verified_claims })
+    }
+}
+
+/// Normalized authoritative document attributes eligible for OID4IDA 1.0 projection.
+/// Deliberately not `Deserialize`: construct only from verified issuer evidence.
+///
+/// ```compile_fail
+/// let _: mikaki_identity::verified_claims::VerifiedIdentitySource = serde_json::from_str("{}").unwrap();
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct VerifiedIdentitySource {
+    document_type: DocumentType,
+    verified_at: u64,
+    evidence_valid_until: u64,
+    name: Option<String>,
+    address_formatted: Option<String>,
+    birthdate: Option<String>,
+    gender: Option<String>,
+    nationality: Option<String>,
+    document_expiry_date: Option<String>,
+    checked_data_groups: Option<Vec<u8>>,
+}
+
+impl Drop for VerifiedIdentitySource {
+    fn drop(&mut self) {
+        for field in [
+            &mut self.name,
+            &mut self.address_formatted,
+            &mut self.birthdate,
+            &mut self.gender,
+            &mut self.nationality,
+            &mut self.document_expiry_date,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            field.zeroize();
+        }
+    }
+}
+
+impl VerifiedIdentitySource {
+    /// Builds a normalized source from a verified My Number Card or Driving License document.
+    pub fn from_card_document(
+        document: &VerifiedDocument,
+        trusted_keys: &[TrustedKey],
+        now: u64,
+    ) -> Result<Self, Error> {
+        let attrs = &document.attributes;
+        if document.assurance != "issuer_signed_static_data"
+            || document.verified_at == 0
+            || document.verified_at > now
+            || !matches!(
+                attrs.document_type,
+                DocumentType::MyNumberCard | DocumentType::DrivingLicense
+            )
+        {
+            return Err(Error::InvalidEvidence);
+        }
+
+        let key = trusted_keys
+            .iter()
+            .find(|k| k.id == document.trusted_key_id && k.document_type == attrs.document_type)
+            .ok_or(Error::InvalidEvidence)?;
+        if now < key.not_before {
+            return Err(Error::InvalidEvidence);
+        }
+        if now >= key.not_after {
+            return Err(Error::EvidenceExpired);
+        }
+
+        let mut evidence_valid_until = key.not_after;
+        let document_expiry_date = match attrs.expiry_date.as_deref() {
+            Some(date) => {
+                let end = date_end(date).ok_or(Error::InvalidEvidence)?;
+                if end <= now {
+                    return Err(Error::EvidenceExpired);
+                }
+                evidence_valid_until = evidence_valid_until.min(end);
+                Some(date.to_owned())
+            }
+            None => None,
+        };
+
+        let birthdate = if attrs.birth_date.is_empty() {
+            None
+        } else if valid_date(&attrs.birth_date) {
+            Some(attrs.birth_date.clone())
+        } else {
+            return Err(Error::InvalidEvidence);
+        };
+
+        let non_empty = |s: &str| (!s.trim().is_empty()).then(|| s.to_owned());
+
+        Ok(Self {
+            document_type: attrs.document_type,
+            verified_at: document.verified_at,
+            evidence_valid_until,
+            name: non_empty(&attrs.name),
+            address_formatted: non_empty(&attrs.address),
+            birthdate,
+            gender: non_empty(&attrs.gender),
+            nationality: None,
+            document_expiry_date,
+            checked_data_groups: None,
+        })
+    }
+
+    /// Builds a normalized source from a CSCA/CRL-verified Japanese passport (`DG1` + optional `DG11`).
+    /// Never infers a century from 2-digit MRZ birth or expiry dates.
+    pub fn from_passport(passport: &passport::VerifiedDg1, now: u64) -> Result<Self, Error> {
+        let report = passport.report();
+        if report.issuer_trust != "csca_verified" || report.revocation != "good" {
+            return Err(Error::InvalidEvidence);
+        }
+        let verified_at = report.checked_at.ok_or(Error::InvalidEvidence)?;
+        if verified_at == 0 || verified_at > now {
+            return Err(Error::InvalidEvidence);
+        }
+        let evidence_valid_until = passport.evidence_valid_until();
+        if evidence_valid_until <= now {
+            return Err(Error::EvidenceExpired);
+        }
+
+        let claims = passport.claims();
+        let name = claims
+            .full_name_dg11
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| (!claims.name_mrz.trim().is_empty()).then_some(claims.name_mrz.as_str()))
+            .map(str::to_owned);
+
+        let birthdate = claims
+            .birth_date_full
+            .as_deref()
+            .filter(|d| valid_date(d))
+            .map(str::to_owned);
+
+        let gender = match claims.sex_mrz.as_str() {
+            "M" | "F" => Some(claims.sex_mrz.clone()),
+            _ => None,
+        };
+
+        let nationality = (claims.nationality.len() == 3
+            && claims.nationality.bytes().all(|b| b.is_ascii_uppercase()))
+        .then(|| claims.nationality.clone());
+
+        Ok(Self {
+            document_type: DocumentType::Passport,
+            verified_at,
+            evidence_valid_until,
+            name,
+            address_formatted: None,
+            birthdate,
+            gender,
+            nationality,
+            document_expiry_date: None,
+            checked_data_groups: Some(report.checked_data_groups.clone()),
+        })
+    }
+
+    pub fn document_type(&self) -> DocumentType {
+        self.document_type
+    }
+
+    pub fn verified_at(&self) -> u64 {
+        self.verified_at
+    }
+
+    pub fn evidence_valid_until(&self) -> u64 {
+        self.evidence_valid_until
+    }
+
+    pub fn available_claims(&self) -> Vec<VerifiedClaimName> {
+        let mut out = Vec::new();
+        if self.birthdate.is_some() {
+            out.push(VerifiedClaimName::AgeOver18);
+            out.push(VerifiedClaimName::AgeOver20);
+            out.push(VerifiedClaimName::Birthdate);
+        }
+        if self.name.is_some() {
+            out.push(VerifiedClaimName::Name);
+        }
+        if self.address_formatted.is_some() {
+            out.push(VerifiedClaimName::Address);
+        }
+        if self.gender.is_some() {
+            out.push(VerifiedClaimName::Gender);
+        }
+        if self.nationality.is_some() {
+            out.push(VerifiedClaimName::Nationality);
+        }
+        if self.document_expiry_date.is_some() {
+            out.push(VerifiedClaimName::DocumentExpiryDate);
+        }
+        out
+    }
+}
+
+/// Projected OID4IDA 1.0 `verified_claims` payload ready for UserInfo delivery.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedClaimsResponse {
+    verified_claims: Value,
+}
+
+impl VerifiedClaimsResponse {
+    pub fn verified_claims(&self) -> &Value {
+        &self.verified_claims
+    }
+
+    pub fn into_userinfo_object(self, sub: &str) -> Value {
+        json!({
+            "sub": sub,
+            "verified_claims": self.verified_claims,
+        })
+    }
+}
+
+/// Formats a Unix epoch timestamp as UTC RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`).
+/// Uses Howard Hinnant's `civil_from_days` algorithm with no platform clock dependency.
+pub fn format_rfc3339_utc(unix_seconds: u64) -> Result<String, Error> {
+    if unix_seconds > MAX_RFC3339_UNIX {
+        return Err(Error::InvalidEvidence);
+    }
+    let days = (unix_seconds / 86_400) as i64;
+    let secs_of_day = unix_seconds % 86_400;
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(month <= 2);
+
+    Ok(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"
+    ))
+}

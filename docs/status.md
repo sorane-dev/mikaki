@@ -1,23 +1,55 @@
 # Project status
 
-**Reviewed 2026-10-13 JST.** Mikaki has deployed Passkey/OIDC and encrypted
-Owner Vault foundations, and production Work preparation/review/copy-consent
-screens. Productive repository copying and AI execution remain disabled.
-This page separates deployed code, enabled capabilities, scoped local evidence
-and the remaining user/operational acceptance work.
+**Reviewed 2026-12-31 JST.** Mikaki focuses on a four-pillar Identity Provider
+scope ([ADR 0018](adr/0018-idp-focused-slimming.md),
+[ADR 0019](adr/0019-bounded-delegation-core.md)) with near-term execution
+prioritized on **Base IdP consolidation** and the **Verified-Identity-First IdP
+vertical slice** ([ADR 0020](adr/0020-verified-identity-idp-profile.md)).
+Repository-work copy/execution orchestration has been retired in Git history
+(Phases 4b-1 and 4b-2); Phase 4c D1/checkpoint decommissioning remains a
+separately gated rollout. This page keeps **recorded deployed evidence**,
+**locally verified main-branch work**, and **remaining acceptance gates**
+explicitly distinct (`CODE-PRIN-02`).
 
 ## Recorded deployment and evidence
 
-The verified product/deployment baseline for this review is
-`d549fa3072107eb343cb17dfee0f3b122efad0cf` ([PR #198](https://github.com/masanork/mikaki/pull/198)).
+The last recorded full production deployment baseline documented on this page
+is `d549fa3072107eb343cb17dfee0f3b122efad0cf` ([PR #198](https://github.com/masanork/mikaki/pull/198)).
 [Main run 38326750131](https://github.com/masanork/mikaki/actions/runs/38326750131)
 completed all 20 jobs successfully, including OP/Claims/Docs promotion and the
 source/version-matched production smoke. At that run, OP version
 `650990b8-757a-4cba-bd39-626050b12c96`, Claims version
 `17a08823-d079-4b69-bfef-e727001dbd7b` and Docs version
 `2ac81e23-33cf-4eb3-9ba5-01129ec2fdd7` were promoted at 100% traffic.
-This is retained deployment evidence, not continuous monitoring or a physical-device result.
-Main `67dcba7` subsequently updates metrics only.
+This is retained deployment evidence, not continuous monitoring, a physical-device
+result, or proof that later main-branch PRs below are deployed in production.
+
+### Post-baseline changes on `main` (locally verified / CI-verified, not claimed deployed)
+
+- **Work orchestration retirement ([ADR 0019](adr/0019-bounded-delegation-core.md)):**
+  Phase 4b-1 (`#406`, `f260f070`) retired the four copy/effect/git-host/source
+  Workers, OP Work UI/routes/facades, 12 staged production copy bindings, and
+  `work-effects` / `work-product` CI lanes (~58k lines removed). Phase 4b-2
+  (`#411`, `52b61c74`) retired unused `crates/auth/src/work/` domain modules.
+  Issues `#199`–`#202` are superseded; Phase 4c (`work-checkpoint-worker`,
+  `work-migrations/`, `WORK_AUTHORITY_CHECKPOINT`) remains separately gated.
+- **Bounded delegation core ([ADR 0019](adr/0019-bounded-delegation-core.md), `#352`):**
+  Portable delegation/consent core (`#403`, `8a0b40f6`), RFC 8693 token exchange /
+  RFC 9068 `at+jwt` / DPoP RS verification (`#404`, `bd48d1d6`), typed bridge,
+  7 isolated Reference OP/RS/RP E2E tests, and
+  [consent model documentation](delegation-consent-model.md) (`#410`, `b7cc4bc5`)
+  are merged on `main` and held dormant until a concrete AI agent use case is
+  chosen per [ADR 0020](adr/0020-verified-identity-idp-profile.md).
+- **Verified-identity foundation ([ADR 0020](adr/0020-verified-identity-idp-profile.md)):**
+  Japanese passport `DG11` verification and `link_only` intake mode (`#412`,
+  `f8b32aba`) and the portable OID4IDA 1.0 `verified_claims` profile
+  ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`,
+  `020dced4`) are merged on `main`. Worker `/par` + `/userinfo` wiring behind a
+  default-disabled flag is tracked separately and Discovery remains unadvertised.
+- **Two-tier conformance CI:**
+  OIDC conformance workflow and baseline gate (`#413`, `#414`) and HAIP
+  Issuer/Wallet conformance workflow and baseline gate (`#415`, `964fa131`) are
+  active on `main`.
 
 The [2026-10-05 cutover record](production-reset-2026-10-05.md) remains the
 record of the fresh Owner Vault baseline, old-data deletion and retired
@@ -26,24 +58,24 @@ resetting the existing Owner account, Passkey or Vault keys.
 
 | Capability | Current evidence | Remaining acceptance or activation |
 | --- | --- | --- |
-| Passkeys, OIDC and Docs RP | Product login/client/session/logout code and bilingual Docs are deployed. Reviewed enrollment uses one invitation email. Local Rust Worker/browser journeys exercise enrollment, callback, lease and logout. | Fresh owner-device Docs callback/UserInfo and logout E2E, browser automatic-Passkey/cancellation behavior: #4/#5/#6. |
+| Passkeys, OIDC and Docs RP | Product login/client/session/logout code and bilingual Docs are deployed (`d549fa30`). Two-tier OIDC conformance CI (`#413`, `#414`) is active on `main`. | Fresh owner-device Docs callback/UserInfo and logout E2E, browser automatic-Passkey/cancellation behavior: #4/#5/#6. |
 | Logout delivery | Durable outbox and Queue delivery are deployed. After PR #173, the three retained production events all reached delivered/HTTP 200. | Mixed/sustained load, fanout, latency, capacity and owner E2E remain under #106/#109/#6; delivery of three events is not capacity qualification. |
 | Owner Vault and key access | Encrypted names/notes/thread archives, local SQLite search, display/session locks, retention/GC and additional-Passkey wrappers are in deployed source. | Intended-device PRF and reopening under #112; all-wrapper-loss recovery and staged key-generation rotation under #114. Account recovery alone cannot decrypt the Vault. |
-| Selected sharing and AI proposals | Separate name UserInfo approvals, selected name/OwnerNote Agent grants, proposal capability/review and exact approved saves are connected to the Owner UI. Synthetic v2 name/note local Codex reads are qualified. | Production sharing policy and hosted Agent remain disabled. Real-owner use, persistent-client revocation and conversation excerpts remain under #113. |
-| Conversation integration | JSON thread archive import, encrypted storage and browser-local full-text search are implemented. | A named real-source adapter and stable edit/delete/reimport semantics remain under #115. Live messaging is separate future work. |
-| Work preparation | Production schema/checkpoint, authenticated source/review, composition and separate copy consent are enabled. PR #198 exports the current Native disclosure record; PR #197 prepares sealed code-only host inputs from it. | Actual provider copy/readback/credential closure #200; concrete authenticated AI run #201; candidate review/exact owner adoption #202. `WORK_COPY_EXECUTION_ENABLED=false`. Track the first complete journey in #199. |
-| Identity Wallet | Linked-document issuer/Wallet implementation and schema are in deployed source. The [2026-10-14 checkpoint](identity-wallet-progress-20261014.md) qualifies the extended selected Issuer at 94/94 PASS on `e01f168`, with 22 selected Wallet passes and four pending screen-evidence cases. Earlier signed-metadata SKIPs and cross-client PAR REVIEWs remain separate. | The canonical configuration selects [operator-confirmed card test issuance](identity-test-deployment.md#operator-confirmed-card-test-activation--2026-10-15): one approved experimental card key and only `age_over_18`, without government-root-chain verification. Record source-matched deployment smoke for #116. Physical cards/devices #117, external wallets #118, remaining suite/human review/certification #119 and ISO transports #120 are open. Local selected cases do not qualify the latest production profile or full HAIP. |
+| Selected sharing and AI proposals | Separate name UserInfo approvals, selected name/OwnerNote Agent grants, proposal capability/review and exact approved saves are in source. Synthetic v2 name/note local Codex reads are qualified. | Production sharing policy and hosted Agent remain disabled. Real-owner use, persistent-client revocation and conversation excerpts remain under #113. |
+| Bounded delegation (`#352`) | Portable core (`#403`), RFC 8693 / `at+jwt` / DPoP RS (`#404`), bridge, Reference OP/RS/RP E2E, and [consent model](delegation-consent-model.md) (`#410`) are merged on `main` (**locally verified, not deployed**). | Held dormant per [ADR 0020](adr/0020-verified-identity-idp-profile.md) until a concrete AI agent and resource server use case is chosen. |
+| Repository-work orchestration | **Retired on `main`** via Phase 4b-1 (`#406`) and Phase 4b-2 (`#411`). Historical schema/checkpoint retained read-only for Phase 4c. | `#199`–`#202` superseded under [ADR 0019](adr/0019-bounded-delegation-core.md). Decommission `work_*` D1 tables and `WorkCheckpointService` via a separate reviewed Phase 4c rollout. |
+| Verified identity & Identity Wallet | Passport `DG11` + `link_only` (`#412`), portable OID4IDA `verified_claims` core ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`), and two-tier HAIP conformance CI (`#415`) are on `main` (**locally verified**). Recorded deployment baseline still uses [operator-confirmed card test issuance](identity-test-deployment.md#operator-confirmed-card-test-activation--2026-10-15). | Connect `sorane-dev/send` HTTPS JSON intake and qualify Web RP `verified_claims` (ADR 0020 Stages 2–3) before advertising in Discovery. Physical cards/devices #117, external wallets #118, suite/review/certification #119 and ISO transports #120 remain open. |
 | Portable WebAuthn | Recorded native/Wasm FIDO2 Server Conformance Tools 1.9.2 run passed 167 cases with MDS 3.0 compatibility. | Formal certification, MDS 3.1.1 and intended-device coverage remain separate. See [certification readiness](webauthn-certification-readiness.md). |
 | Capacity and storage | Ingress/retention, bounded GC and service ownership are deployed; selected local RP/Agent/UserInfo measurements exist. | Representative mixed/sustained remote load, cost and alerts #106; storage contracts #107; measured adoption decisions for DO #108, audit delivery #110 and PostgreSQL #111. |
-| Build and release | Required native, Worker/browser, Android, dependency and Work lanes passed before the source-attested promotion above. | Production backup/restore, recovery fencing, monitoring and device/standards acceptance remain independent. Native coverage is not whole-product coverage. |
+| Build and release | Required native, Worker/browser, Android, dependency, authority, OIDC, and HAIP lanes run in CI. | Production backup/restore, recovery fencing, monitoring and device/standards acceptance remain independent. Native coverage is not whole-product coverage. |
 | Other profiles | Local FAPI/DPoP, recipient HPKE/ML-KEM and Helpdesk fixtures retain their scoped evidence. | No full FAPI certification, productive PQC sharing or production Helpdesk registration is claimed. |
 
 Evidence owners: [client operations](rp-client-operations.md),
 [Queue delivery](logout-delivery-queue.md) and
 [#109 production delivery](https://github.com/masanork/mikaki/issues/109#issuecomment-6074975302),
 [Owner keys](vault-owner-key-contract.md), [selected record grants](vault-record-agent-grants.md),
-[code source and copy preparation](work-code-source-registration.md),
-[Work integration](work-delegation-implementation.md),
+[bounded delegation consent model](delegation-consent-model.md),
+[trust framework `ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md),
 [Identity](identity-card-issuance.md) and
 [#119 selected-Issuer evidence](https://github.com/masanork/mikaki/issues/119#issuecomment-6115002752),
 [signed-metadata SKIPs](https://github.com/masanork/mikaki/issues/119#issuecomment-6125870830) and
@@ -51,21 +83,14 @@ Evidence owners: [client operations](rp-client-operations.md),
 
 ## Current delivery order
 
-1. Keep this status and each Issue's completed implementation, remaining acceptance,
-   evidence and next action distinct. A merged slice does not close a larger acceptance Issue.
-2. Complete [Work's first one-source/one-run/one-candidate/one-adoption journey](https://github.com/masanork/mikaki/issues/199):
-   productive copy #200, authenticated concrete execution #201, exact owner adoption #202.
-3. Keep intended-device acceptance in the deferred session requested in #112.
-   Reuse a fresh-account Docs login → Vault unlock/reopen → logout journey for
-   #4/#5/#6/#112, and include additional-Passkey checks from #114 where supported.
-4. Measure #106 before deciding on backend/distribution changes #108/#110/#111.
-   Retain #107's operation atomicity and revocation contracts in any candidate.
+Per [ADR 0020](adr/0020-verified-identity-idp-profile.md):
 
-Vault recovery, real conversation ingestion and Identity activation retain their
-own Issue acceptance conditions; the Work trial does not silently complete them.
-The [roadmap](roadmap.md) records dependencies and the
-[Work delivery backlog](work-delegation-implementation.md#product-delivery-backlog)
-records the bounded implementation increments.
+1. **Stage 1 — Base IdP consolidation:** keep status/roadmap/evidence honest (`CODE-PRIN-02`), close deferred real-device Passkey/OIDC/Vault acceptance (`#4`/`#5`/`#6`/`#112`), establish all-passkey-loss recovery policy and administrator continuity (`#114`), and onboard a second real RP alongside Docs RP.
+2. **Stage 2 — External NFC intake via `sorane-dev/send`:** integrate over the versioned HTTPS JSON intake contract (`link_only` mode; Passport `DG1` + optional `DG11` first, then My Number Card and Driving License after `#117` physical qualification).
+3. **Stage 3 — Web RP `verified_claims` output:** wire default-disabled authenticated PAR + UserInfo behind `IDENTITY_VERIFIED_CLAIMS_ENABLED`, pass negative controls and named Web RP interoperability before enabling Discovery advertisement.
+4. **Stage 4 — Demand-driven follow-ups:** external Wallet OID4VCI/HAIP (`#116`, `#118`, `#119`), Bounded Delegation wire endpoints (`#352`, [ADR 0019](adr/0019-bounded-delegation-core.md)) when a concrete AI agent use case is chosen, Phase 4c D1/checkpoint decommissioning, and measured capacity/backend decisions (`#106`–`#111`).
+
+The [roadmap](roadmap.md) records longer-term stages and dependencies.
 
 ## Release blockers
 

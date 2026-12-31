@@ -1,6 +1,12 @@
-//! Experimental custom age delivery, bound to authenticated PAR and an exact release.
+//! Experimental custom age and OID4IDA 1.0 `verified_claims` delivery,
+//! bound to authenticated PAR and an exact per-claim release.
 use super::*;
-use mikaki_identity::op_age::{AgeRequest, Error as AgeError};
+use mikaki_identity::{
+    op_age::{AgeRequest, Error as AgeError},
+    verified_claims::{
+        Error as VcError, VerifiedClaimName, VerifiedClaimsRequest, VerifiedIdentitySource,
+    },
+};
 use worker::{D1Database, D1PreparedStatement};
 
 pub(crate) fn enabled(env: &worker::Env) -> bool {
@@ -9,11 +15,51 @@ pub(crate) fn enabled(env: &worker::Env) -> bool {
             .var("IDENTITY_AGE_REQUESTS_ENABLED")
             .is_ok_and(|v| v.to_string() == "true")
 }
-pub(crate) fn parse(env: &worker::Env, raw: &str, scope: &str) -> Option<AgeRequest> {
-    if !enabled(env) || !matches!(scope, "openid profile" | "profile openid") {
+
+pub(crate) fn verified_claims_enabled(env: &worker::Env) -> bool {
+    claims::enabled(env)
+        && env
+            .var("IDENTITY_VERIFIED_CLAIMS_ENABLED")
+            .is_ok_and(|v| v.to_string() == "true")
+}
+
+pub(crate) enum ClaimsRequest {
+    LinkedAge(AgeRequest),
+    VerifiedClaims(VerifiedClaimsRequest),
+}
+
+impl ClaimsRequest {
+    pub(crate) fn consent_fields(&self) -> Vec<&str> {
+        match self {
+            Self::LinkedAge(req) => req.consent_fields(),
+            Self::VerifiedClaims(req) => req.requested_claim_names(),
+        }
+    }
+}
+
+pub(crate) fn parse(env: &worker::Env, raw: &str, scope: &str) -> Option<ClaimsRequest> {
+    if !matches!(scope, "openid profile" | "profile openid") {
         return None;
     }
-    AgeRequest::parse_linked(raw.as_bytes()).ok()
+    if enabled(env)
+        && let Ok(request) = AgeRequest::parse_linked(raw.as_bytes())
+    {
+        return Some(ClaimsRequest::LinkedAge(request));
+    }
+    if verified_claims_enabled(env)
+        && let Ok(request) = VerifiedClaimsRequest::parse(raw.as_bytes())
+        && (1..=2).contains(&request.requested_claims().len())
+    {
+        return Some(ClaimsRequest::VerifiedClaims(request));
+    }
+    None
+}
+
+fn parse_consented_claims(fields: &[String]) -> Option<Vec<VerifiedClaimName>> {
+    fields
+        .iter()
+        .map(|name| VerifiedClaimName::parse(name))
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -62,9 +108,9 @@ pub(crate) async fn authorization_snapshot(
     db: &D1Database,
     account: &str,
     client: &str,
-    request: &AgeRequest,
+    request: &ClaimsRequest,
 ) -> worker::Result<AuthorizationSnapshot> {
-    let (_, policy) = trust_policy(env)?;
+    let (trust, policy) = trust_policy(env)?;
     let row=db.prepare("SELECT r.document_id,d.document_json,r.fields_json,r.version,d.policy_hash \
         FROM identity_claim_release r JOIN identity_document d ON d.document_id=r.document_id AND d.account_id=r.account_id \
         JOIN account_security a ON a.account_id=r.account_id JOIN client c ON c.client_id=r.client_id \
@@ -86,10 +132,26 @@ pub(crate) async fn authorization_snapshot(
     }
     let consent: Vec<String> =
         serde_json::from_str(&row.fields_json).map_err(|_| server_error())?;
-    match request.project(&document, &consent, at) {
-        Ok(_) => Ok(AuthorizationSnapshot::Granted(row)),
-        Err(AgeError::ConsentRequired) => Ok(AuthorizationSnapshot::ConsentRequired),
-        Err(_) => Ok(AuthorizationSnapshot::Unavailable),
+    match request {
+        ClaimsRequest::LinkedAge(age_req) => match age_req.project(&document, &consent, at) {
+            Ok(_) => Ok(AuthorizationSnapshot::Granted(row)),
+            Err(AgeError::ConsentRequired) => Ok(AuthorizationSnapshot::ConsentRequired),
+            Err(_) => Ok(AuthorizationSnapshot::Unavailable),
+        },
+        ClaimsRequest::VerifiedClaims(vc_req) => {
+            let Ok(source) = VerifiedIdentitySource::from_card_document(&document, &trust, at)
+            else {
+                return Ok(AuthorizationSnapshot::Unavailable);
+            };
+            let Some(consent_claims) = parse_consented_claims(&consent) else {
+                return Ok(AuthorizationSnapshot::Unavailable);
+            };
+            match vc_req.project(&source, &consent_claims, at) {
+                Ok(_) => Ok(AuthorizationSnapshot::Granted(row)),
+                Err(VcError::ConsentRequired) => Ok(AuthorizationSnapshot::ConsentRequired),
+                Err(_) => Ok(AuthorizationSnapshot::Unavailable),
+            }
+        }
     }
 }
 impl ReleaseSnapshot {
@@ -98,7 +160,7 @@ impl ReleaseSnapshot {
         db: &D1Database,
         code: &str,
         raw: &str,
-        request: &AgeRequest,
+        request: &ClaimsRequest,
     ) -> worker::Result<D1PreparedStatement> {
         let fields =
             serde_json::to_string(&request.consent_fields()).map_err(|_| server_error())?;
@@ -141,6 +203,7 @@ pub(crate) async fn userinfo(
     db: &D1Database,
     token: &str,
     sub: &str,
+    accept_jwt: bool,
 ) -> worker::Result<Option<Response>> {
     // Check the immutable request even when eligibility or the feature has been revoked.
     // A bound token must never fall back to the broader legacy JSON response.
@@ -150,10 +213,10 @@ pub(crate) async fn userinfo(
         return Ok(None);
     }
     let refused = || crate::oauth_error_response("insufficient_scope", 403, true).map(Some);
-    if !enabled(env) {
+    if !enabled(env) && !verified_claims_enabled(env) {
         return refused();
     }
-    let (_, policy) = trust_policy(env)?;
+    let (trust, policy) = trust_policy(env)?;
     let row = db
         .prepare("SELECT * FROM identity_age_eligible WHERE access_hash=?1 AND policy_hash=?2")
         .bind(&[js(token), js(&policy)])?
@@ -163,22 +226,13 @@ pub(crate) async fn userinfo(
     if row.sub != sub || row.request_hash != hash(&row.request_json) {
         return Err(server_error());
     }
-    let request =
-        AgeRequest::parse_linked(row.request_json.as_bytes()).map_err(|_| server_error())?;
     let at = now()?;
     let Some((document, document_expiry)) = document_deadline(env, &row.document_json, at)? else {
         return refused();
     };
     let consent: Vec<String> =
         serde_json::from_str(&row.fields_json).map_err(|_| server_error())?;
-    let Ok(attributes) = request.project(&document, &consent, at) else {
-        return refused();
-    };
-    let linked = json!({"attributes":attributes,"evidence":mikaki_identity::op_age::consumer_evidence(&document,at).map_err(|_|server_error())?});
-    let expiry = (at + 300).min(row.deadline).min(document_expiry);
-    if expiry <= at {
-        return refused();
-    }
+
     let signer =
         crate::WorkerTokenSigner::from_secret(&env.secret("OP_PRIVATE_JWK")?.to_string()).await?;
     let key=db.prepare("SELECT generation,public_jwk FROM signing_key WHERE kid=?1 AND algorithm=?2 AND active=1")
@@ -188,12 +242,70 @@ pub(crate) async fn userinfo(
     }
     let issuer =
         configured_issuer(&env.var("MIKAKI_ISSUER")?.to_string()).ok_or_else(server_error)?;
-    let compact = signer
-        .sign_userinfo(&issuer, sub, &row.client_id, at, expiry, &linked)
-        .await?;
+
+    let (body, content_type, expiry) = if let Ok(request) =
+        AgeRequest::parse_linked(row.request_json.as_bytes())
+    {
+        if !enabled(env) {
+            return refused();
+        }
+        let Ok(attributes) = request.project(&document, &consent, at) else {
+            return refused();
+        };
+        let linked = json!({"attributes":attributes,"evidence":mikaki_identity::op_age::consumer_evidence(&document,at).map_err(|_|server_error())?});
+        let expiry = (at + 300).min(row.deadline).min(document_expiry);
+        if expiry <= at {
+            return refused();
+        }
+        let compact = signer
+            .sign_userinfo(&issuer, sub, &row.client_id, at, expiry, &linked)
+            .await?;
+        (compact.into_bytes(), "application/jwt", expiry)
+    } else if let Ok(request) = VerifiedClaimsRequest::parse(row.request_json.as_bytes()) {
+        if !verified_claims_enabled(env) || !(1..=2).contains(&request.requested_claims().len()) {
+            return refused();
+        }
+        let Ok(source) = VerifiedIdentitySource::from_card_document(&document, &trust, at) else {
+            return refused();
+        };
+        let Some(consent_claims) = parse_consented_claims(&consent) else {
+            return refused();
+        };
+        let Ok(projected) = request.project(&source, &consent_claims, at) else {
+            return refused();
+        };
+        let expiry = (at + 300)
+            .min(row.deadline)
+            .min(document_expiry)
+            .min(source.evidence_valid_until());
+        if expiry <= at {
+            return refused();
+        }
+        if accept_jwt {
+            let compact = signer
+                .sign_verified_claims_userinfo(
+                    &issuer,
+                    sub,
+                    &row.client_id,
+                    at,
+                    expiry,
+                    projected.verified_claims(),
+                )
+                .await?;
+            (compact.into_bytes(), "application/jwt", expiry)
+        } else {
+            let json_bytes = serde_json::to_vec(&projected.into_userinfo_object(sub))
+                .map_err(|_| server_error())?;
+            (json_bytes, "application/json; charset=utf-8", expiry)
+        }
+    } else {
+        return Err(server_error());
+    };
+
     let receipt = random()?;
-    // Revalidate after signing, atomically with the mandatory audit. Bound snapshots,
-    // current permissions, token lifetime and signing generation must still agree.
+    let response_digest = B64.encode(Sha256::digest(&body));
+    // Revalidate after preparing the response, atomically with the mandatory audit.
+    // Bound snapshots, current permissions, token lifetime and signing generation must still agree.
     let result=db.prepare("INSERT INTO identity_age_audit \
         SELECT ?1,e.code_hash,e.client_id,e.request_hash,e.document_id,e.release_version,?3,sk.kid,sk.generation,'issuer_signed_static_data',?4,?5 \
         FROM identity_age_eligible e JOIN signing_key sk ON sk.kid=?6 \
@@ -203,7 +315,7 @@ pub(crate) async fn userinfo(
         AND e.deadline>=?5 AND ?5>unixepoch() AND ?4<=unixepoch() AND ?4>=unixepoch()-30 \
         AND sk.active=1 AND sk.algorithm=?17 AND sk.generation=?18 AND sk.public_jwk=?19 \
         AND (SELECT count(*) FROM identity_age_audit WHERE code_hash=e.code_hash)<100 RETURNING receipt_id")
-        .bind(&[js(&receipt),js(token),js(&hash(&compact)),JsValue::from_f64(at as f64),JsValue::from_f64(expiry as f64),
+        .bind(&[js(&receipt),js(token),js(&response_digest),JsValue::from_f64(at as f64),JsValue::from_f64(expiry as f64),
             js(signer.kid()),js(&row.code_hash),js(&row.request_hash),js(&row.request_json),js(&row.document_id),
             JsValue::from_f64(row.release_version as f64),js(&row.fields_json),js(&row.document_json),js(&policy),js(sub),js(&row.client_id),
             js(signer.algorithm()),JsValue::from_f64(key.generation as f64),js(&key.public_jwk)])?
@@ -215,7 +327,7 @@ pub(crate) async fn userinfo(
         Response::builder()
             .with_header("Cache-Control", "no-store")?
             .with_header("Pragma", "no-cache")?
-            .with_header("Content-Type", "application/jwt")?
-            .fixed(compact.into_bytes()),
+            .with_header("Content-Type", content_type)?
+            .fixed(body),
     ))
 }
