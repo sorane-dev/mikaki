@@ -16,8 +16,7 @@
     "scripts/**/*.ts",
     "local/**/*.ts",
     "design/probes/**/*.ts",
-    "crates/webauthn/testdata/*.ts",
-    "crates/work-git-host-worker/container.ts"
+    "crates/webauthn/testdata/*.ts"
   ],
   "exclude": [
     "local/ui",
@@ -25,9 +24,6 @@
     "design/probes/node_modules",
     "design/probes/pqc/pkg",
     "design/probes/pqc/pkg-web",
-    "local/conformance/support/email-ui-entry.ts",
-    "local/conformance/support/work-source-reader.ts",
-    "local/conformance/support/work-artifacts-fixture.ts",
-    "local/conformance/support/work-effect-loss.ts"
+    "local/conformance/support/email-ui-entry.ts"
   ]
 }

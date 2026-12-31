@@ -16,7 +16,7 @@ framing, admission, mutation, maintenance, physical Artifacts or credential API.
 The default checkpoint handler remains inaccessible publicly. Native resolves
 this capability through `WORK_PREPARATION_EVIDENCE`, with no network fallback.
 
-The [Rust composer](../crates/worker/src/work_effect/preparation.rs) compares every
+The Rust composer (`crates/worker/src/work_effect/preparation.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) compares every
 attempt/digest, role/purpose/scope, fixed namespace/name, initial repository and
 token identity/expiry, key generation/fingerprint and closure receipt with the
 six closed Native records. The independently fixed mint expiry bound must
@@ -72,9 +72,9 @@ the evidence rather than returning it to a productive state.
 
 The composition acknowledgement is a private preparation/destination projection,
 not the complete browser DTO. UI integration must reread the session-bound
-[owner projection](../crates/worker/src/work_store/owner.rs), which supplies
+owner projection (`crates/worker/src/work_store/owner.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)), which supplies
 `revision`, `materialized` and `current_authority` for the existing
-[presentation schema](../crates/worker/ui/work-view.ts). Its `current_authority`
+presentation schema (`crates/worker/ui/work-view.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)). Its `current_authority`
 is true only for a materialized, current prepared task. A newly verified copy
 therefore remains unmaterialized with that flag false; it must not enable
 delegation merely by changing its preparation status label.
@@ -88,7 +88,7 @@ facade `WorkGitStore` at `/git-effect`. Its public default handler returns 404. 
 opt-in; all production flags, binding inventories and baseline migrations remain
 unchanged. No new migration or independent ledger capacity slot is introduced.
 
-The [local qualification](../local/conformance/work-preparation-evidence.test.ts)
+The local qualification (`local/conformance/work-preparation-evidence.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md))
 uses actual Rust/Wasm/workerd/D1/R2, independent SQLite/RPC and real loopback Git
 smart HTTP. Artifacts metadata and credentials are synthetic. It checks both
 copies, six closures, bounded metadata/substitution, closure without copy proof,

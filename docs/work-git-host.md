@@ -48,7 +48,7 @@ provide guaranteed memory erasure; these remain trusted secret-bearing component
 
 ## Operator preparation
 
-The [materializer](../scripts/work-git-registry.ts) consumes an exact Native
+The materializer (`scripts/work-git-registry.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) consumes an exact Native
 disclosure **record**, taken from authenticated
 `GET /work/disclosures/<digest>`, plus explicitly configured local source
 capabilities. It requires `current_sources: true`, matching source and access
@@ -97,7 +97,7 @@ Container's named image reference. Docker's local architecture inspection and
 Wrangler's image preparation response do not establish that the selected
 reference boots remotely.
 
-The offline [image selector](../scripts/select-work-git-host-image.ts) consumes
+The offline image selector (`scripts/select-work-git-host-image.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) consumes
 retained registry metadata. Store the original index, selected manifest and image
 config bytes as `<sha256 hex>.json` in a trusted metadata directory, then run:
 
@@ -135,7 +135,7 @@ tool performs local preparation only, and uploads nothing automatically.
 
 ## Cold start and delivery fencing
 
-The [Worker](../crates/work-git-host-worker/worker.ts) fixes the account,
+The Worker (`crates/work-git-host-worker/worker.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) fixes the account,
 namespace, authority, disclosure and package pin in configuration. It routes to
 one stable Durable Object name derived from the configured authority and
 disclosure, across image rollouts. Its immutable frame pins those configuration
@@ -153,7 +153,7 @@ the private provisioning port and requests activation. This transport carries
 source data without a provider credential. A changed digest, size or pack is
 rejected. There is no caller-selected object key, registry path or source URL.
 
-[Activation](../scripts/work-git-host-bootstrap.ts) rebuilds fresh bare object
+Activation (`scripts/work-git-host-bootstrap.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) rebuilds fresh bare object
 databases, with bounded pack preflight, strict Git indexing, independently
 hashed object inventory, exact reachable counts/commit/tree and full fsck.
 Snapshot requires exactly one parentless commit; extra unreachable objects are
@@ -194,7 +194,7 @@ Before remote activation:
    existing private R2 bucket, separate host Worker and exact immutable image.
 2. Provision an owner-authorized, non-sensitive development disclosure from its
    actual registered sources; independently retain package/image receipts.
-3. Replace every selector in the [example configuration](../crates/work-git-host-worker/wrangler.example.jsonc),
+3. Replace every selector in the example configuration (`crates/work-git-host-worker/wrangler.example.jsonc`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)),
    keeping `WORK_GIT_HOST_ENABLED=false` until provisioning is checked. Set the
    generated Dockerfile/build-context paths and bind the existing private bucket.
 4. Package the Worker with `wrangler deploy --dry-run`. The local

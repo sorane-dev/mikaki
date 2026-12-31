@@ -41,18 +41,6 @@ interface __BaseEnv_Env {
   IDENTITY_ISSUER_JWK: string;
   USERINFO_CLAIMS: Fetcher /* mikaki-auth-claims */;
   WORK_AUTHORITY_CHECKPOINT: Service /* entrypoint WorkCheckpointService from mikaki-auth-work-checkpoint */;
-  WORK_COPY_STARTER: Service /* entrypoint WorkCopyStarter from mikaki-work-copy */;
-  WORK_COPY_INITIAL: Service /* entrypoint WorkEffectGate from mikaki-work-initial */;
-  WORK_COPY_INITIAL_RECONCILER: Service /* entrypoint WorkEffectReconciler from mikaki-work-initial-reconcile */;
-  WORK_COPY_MINT: Service /* entrypoint WorkMintGate from mikaki-work-mint */;
-  WORK_COPY_GIT: Service /* entrypoint WorkGitGate from mikaki-work-git */;
-  WORK_COPY_RECONCILER: Service /* entrypoint WorkMintReconciler from mikaki-work-mint-reconcile */;
-  WORK_COPY_CLOSER: Service /* entrypoint WorkMintCloser from mikaki-work-mint-close */;
-  WORK_COPY_VERIFIER: Service /* entrypoint WorkPreparationGate from mikaki-work-preparation */;
-  WORK_PREPARATION_EVIDENCE: Service /* entrypoint WorkPreparationEvidence from mikaki-auth-work-checkpoint */;
-  WORK_GIT_EXECUTION_CHECKPOINT: Service /* entrypoint WorkGitExecutionCheckpoint from mikaki-auth-work-checkpoint */;
-  WORK_GIT_TRANSPORT: Service /* entrypoint WorkGitTransport from mikaki-work-git-transport */;
-  WORK_MINT_REFUSAL_TRANSPORT: Service /* entrypoint WorkMintRefusalTransport from mikaki-work-mint-refusal */;
 }
 declare namespace Cloudflare {
   interface GlobalProps {

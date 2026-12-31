@@ -9,7 +9,7 @@ release is added.
 
 ## Native proof and fixed egress
 
-The [Native adapter](../crates/worker/src/work_effect/refusal.rs) validates the
+The Native adapter (`crates/worker/src/work_effect/refusal.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) validates the
 attempt digest, immutable repository, token ID, purpose/scope, absolute expiry and
 stored wrapping-key version. Only a matching revocation-pending encrypted row can
 supply a bearer. Rust obtains the operator-provisioned key under the existing
@@ -18,7 +18,7 @@ Missing or substituted keys, missing custody and unframed ciphertext changes
 cannot produce a refusal proof.
 
 The credential travels only in an Authorization header to a named private
-[refusal transport](../crates/work-effect-worker/mint-refusal-transport.ts).
+refusal transport (`crates/work-effect-worker/mint-refusal-transport.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)).
 Native derives the account/namespace/name URL from operator configuration and the
 retained preparation. The transport holds physical Artifacts and a read-only
 mint lookup; it accepts only that admitted operation's exact GET
@@ -41,7 +41,7 @@ boundary, not a general credential getter.
 
 ## Retain proof before closing Native
 
-The private [closer](../crates/work-effect-worker/mint-closure.ts) accepts only an
+The private closer (`crates/work-effect-worker/mint-closure.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) accepts only an
 opaque attempt ID. It holds the named Native effect adapter and
 `WorkMintRefusalCheckpoint`, which exposes lookup and refusal retention only.
 It has no physical Artifacts, plaintext, mint admission, cleanup-intent mutation
@@ -81,7 +81,7 @@ synthetic-local only; no remote refusal qualification is claimed.
 
 ## Qualification
 
-The [closure suite](../local/conformance/work-mint-closure.test.ts) exercises actual
+The closure suite (`local/conformance/work-mint-closure.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) exercises actual
 Rust/Wasm, workerd, D1, private HTTP/RPC and persistent SQLite with synthetic
 Artifacts/Git. It covers four role/purpose pairs, no ciphertext/charge after
 confirmed Native closure, no preparation/grant promotion, missing custody/key,

@@ -40,7 +40,7 @@ authority alongside the existing custody and public-boundary tests.
 
 ## Fixed authority and admission
 
-The [Native adapter](../crates/worker/src/work_effect.rs) accepts an opaque attempt
+The Native adapter (`crates/worker/src/work_effect.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) accepts an opaque attempt
 ID for a plan; callers cannot select a repository, scope, URL, TTL or wrapping
 key. [Native plan derivation](../crates/worker/src/work_store/credentials.rs) binds
 that journal's preparation digest, role, destination, immutable repository ID,
@@ -57,7 +57,7 @@ replace the same slot after primary restore. Retries compare immutable plan
 fields and receive no new permit. Initial and mint tombstones share the existing
 256-record bound; neither expiry nor token absence reclaims capacity.
 
-The [mint gate](../crates/work-effect-worker/mint.ts) owns the physical Artifacts
+The mint gate (`crates/work-effect-worker/mint.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) owns the physical Artifacts
 binding, the separate `WorkMintStore` Native adapter and this mint-only ledger.
 Native mint actions require `/mint-effect` and `WORK_MINT_STORE_ENABLED=true`;
 initial actions retain `/effect` and their own flag. Each named facade rejects
@@ -148,7 +148,7 @@ qualify.
 
 ## Qualification
 
-The [mint suite](../local/conformance/work-mint-gate.test.ts) covers both roles and
+The mint suite (`local/conformance/work-mint-gate.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) covers both roles and
 both scopes, concurrency, independent Node AES-GCM decryption, no plaintext in
 stored/returned metadata, no preparation verification or grant issuance,
 restart, whole D1 restore, permanent slot conflicts, shared capacity, cold/public
@@ -157,7 +157,7 @@ overlong expiry, lost admission/provider/capture/custody replies, pending/freeze
 owner loss before admission, and owner/source/key loss after admission.
 
 Current reconciled local results: **33 mint cases pass**. The initial-effect suite is retained
-through the [shared fixture](../local/conformance/support/work-effect-fixture.ts).
+through the shared fixture (`local/conformance/support/work-effect-fixture.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)).
 Combined regression and production build/check results are recorded in the
 [integration plan](work-delegation-implementation.md). These are local synthetic
 provider results, not remote Artifacts qualification or production activation.

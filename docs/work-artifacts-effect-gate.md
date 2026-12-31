@@ -5,13 +5,13 @@ onto the fresh Owner Vault baseline. **50 local effect qualification cases pass*
 using the current Rust/Wasm and TypeScript dependencies. No remote Artifacts
 resource, checkpoint, production binding or deployment is changed.
 
-The [native OP adapter](../crates/worker/src/work_effect.rs) derives an exact
+The native OP adapter (`crates/worker/src/work_effect.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) derives an exact
 initial plan from live managed-work authority. Inputs cannot supply a URL,
 namespace, SQL or credential. The [named OP facade](../crates/worker/service/authority-admin-facade.ts)
 holds the OP environment; public and named facades refuse raw administration
 and effect RPC. The cold product adapter refuses effects by default.
 
-The [initial gate](../crates/work-effect-worker/worker.ts) checks that plan against
+The initial gate (`crates/work-effect-worker/worker.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) checks that plan against
 its fixed account/namespace/authority and obtains one durable admission from the
 independent checkpoint before provider I/O. Admission is the concurrency point:
 an already admitted call can still finish while an owner revocation races it.
@@ -26,21 +26,21 @@ in D1, DO, receipts or logs. Independent closure survives failed OP metadata
 synchronization. Replaying a closed result repeats only bounded metadata
 reconciliation.
 
-The [maintenance broker](../crates/work-effect-worker/maintenance.ts) owns the
+The maintenance broker (`crates/work-effect-worker/maintenance.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) owns the
 physical Artifacts binding. Its read-only ledger lookup determines the admitted
 repository; callers provide only an attempt ID. It returns a disposable RPC
 target with metadata, bounded token inventory and qualified ID-specific
 revocation. The target has no create, mint, fork, write, delete or namespace
 methods and checks admission and immutable identity again on each call.
 
-The [safety reconciler](../crates/work-effect-worker/reconcile.ts) receives that
+The safety reconciler (`crates/work-effect-worker/reconcile.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) receives that
 broker plus a safety-only checkpoint capability. It holds no physical Artifacts
 binding and cannot admit a productive effect. A retained ID/token observation
 can support fresh revocation evidence, including after freeze, floor raising or
 OP loss. Lost revocation followed by token absence cannot certify cleanup.
 Metadata evidence does not claim bearer refusal or reopen an unknown create.
 
-The [local suite](../local/conformance/work-effect-gate.test.ts) covers one-time
+The local suite (`local/conformance/work-effect-gate.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) covers one-time
 concurrent admission, restart, whole D1 restore, pending/frozen/revoked admission,
 lost provider/ledger/OP replies, substituted repositories/tokens, capacity,
 refusal/redirect failures, capability attenuation and RPC disposal. Synthetic
@@ -61,7 +61,7 @@ remain open. See the [integration order](work-delegation-implementation.md) and
 ## Read-only protected allocation inspection
 
 From a clean committed checkout, run `npm run inspect:work-artifacts`. The
-[inspector](../scripts/inspect-work-artifacts.ts) pins the exact SHA-256 of each
+inspector (`scripts/inspect-work-artifacts.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) pins the exact SHA-256 of each
 of the three retained `work-artifacts-effect` journals and projects their six
 original attempt IDs, names, repository IDs and states. It never imports these
 synthetic checkpoint records into an enrolled remote authority or changes a

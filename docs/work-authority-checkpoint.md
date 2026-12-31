@@ -79,7 +79,7 @@ and named facades deny the raw Wasm administration RPC; no public administration
 route is added. The policy activation CLI uses this capability for enrolled
 state and has no direct-SQL fallback after refusal or an unknown response.
 
-The [16 checkpoint cases](../local/conformance/work-authority-checkpoint.test.ts)
+The 16 checkpoint cases (`local/conformance/work-authority-checkpoint.test.ts`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md))
 pass on actual Rust/Wasm/workerd/D1/SQLite-DO. They cover whole D1-file restore,
 independent runtime restart, concurrent permits, lost publication, durable
 unknown-state quarantine, audit rollback, deferred-frame closure, current

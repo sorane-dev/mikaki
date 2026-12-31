@@ -28,16 +28,6 @@ pub mod op_authority;
 #[cfg(target_arch = "wasm32")]
 mod token;
 #[cfg(target_arch = "wasm32")]
-pub mod work_copy;
-#[cfg(target_arch = "wasm32")]
-pub mod work_effect;
-#[cfg(target_arch = "wasm32")]
-pub mod work_owner;
-#[cfg(target_arch = "wasm32")]
-mod work_preparations;
-#[cfg(target_arch = "wasm32")]
-mod work_sources;
-#[cfg(target_arch = "wasm32")]
 pub mod work_store;
 #[cfg(target_arch = "wasm32")]
 use token::*;
@@ -2288,9 +2278,7 @@ pub async fn main(
         }
     }
     let logout_context = std::rc::Rc::new(ctx);
-    // The owner transport closes before touching work schema when disabled.
-    // Keep it behind the native callback-host guard and its own ingress budget.
-    work_owner::routes(worker::Router::with_data(()))
+    worker::Router::with_data(())
         .get_async("/", home::get)
         .get_async("/signin", passkey_login::web_signin)
         .get_async("/favicon.svg", branding::get)

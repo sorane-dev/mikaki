@@ -13,7 +13,7 @@ permissions:
 jobs:
   qualification:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 10
     env:
       CI: true
       WRANGLER_SEND_METRICS: false
@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Require a fixed local qualification suite
         run: |
-          case "$WORK_SUITE" in authority|effects|product) ;; *) exit 2 ;; esac
+          case "$WORK_SUITE" in authority) ;; *) exit 2 ;; esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -31,30 +31,8 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
-      - uses: ./.github/actions/setup-rust-cache
-      - name: Fetch the locked dependencies before offline qualification
-        run: cargo fetch --locked
-      - name: Cache the pinned qualification Wasm tool
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/work-bindgen
-          key: ${{ runner.os }}-${{ runner.arch }}-work-bindgen-0.2.130-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Install the locked qualification Wasm tool
-        run: |
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked --root "$RUNNER_TEMP/work-bindgen"
-          echo "MIKAKI_WORK_BINDGEN=$RUNNER_TEMP/work-bindgen/bin/wasm-bindgen" >> "$GITHUB_ENV"
       - run: npm ci
-      - uses: ./.github/actions/setup-cargo-tools
-        if: inputs.suite == 'product' || inputs.suite == 'authority'
-        with:
-          profile: worker
-      - name: Install the product browser runtime
-        if: inputs.suite == 'product'
-        run: |
-          if [ -f /etc/apt/apt-mirrors.txt ]; then sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt; fi
-          npx playwright install --with-deps chromium
-      - name: Qualify current Work contracts on the local runtime
+      - name: Qualify remaining Phase 4c checkpoint and D1 audit contracts
         run: |
           set -o pipefail
           npm run build:policy

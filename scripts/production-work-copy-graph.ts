@@ -1,10 +1,7 @@
-/** Staged private bindings. Productive copy activation requires a separate reviewed rollout. */
+/** Guard that retired Work copy bindings stay absent while the Phase 4c checkpoint remains enrolled. */
 import assert from 'node:assert/strict';
-import { COPY_BINDING_EDGES } from './work-copy-binding-plan.ts';
-import { COPY_RUNTIME_MODULES } from './work-copy-runtime-packet.ts';
 import { PRODUCTION_WORK_TARGET } from './production-work-adoption.ts';
 
-export const PRODUCTION_COPY_PREFIX = 'mikaki-work';
 export const CLOSED_OP_COPY_VARS = [
   'WORK_COPY_EXECUTION_ENABLED',
   'WORK_EFFECT_STORE_ENABLED',
@@ -13,27 +10,23 @@ export const CLOSED_OP_COPY_VARS = [
   'WORK_GIT_EXECUTION_ENABLED',
   'WORK_PREPARATION_VERIFY_ENABLED',
 ] as const;
+
 type Service = { binding: string; service: string; entrypoint?: string };
 type Config = { vars: Record<string, string>; services?: Service[] };
+
 const checkpoint = {
   binding: 'WORK_AUTHORITY_CHECKPOINT',
   service: PRODUCTION_WORK_TARGET.checkpoint,
   entrypoint: 'WorkCheckpointService',
 };
-export function productionCopyCompanions() {
-  return COPY_RUNTIME_MODULES.filter(([id]) => id !== 'checkpoint').map(
-    ([id]) => `${PRODUCTION_COPY_PREFIX}-${id}`,
-  );
-}
 
-/** Exact named edges only; additional capabilities and enabled gates refuse promotion. */
+/** Only the enrolled checkpoint edge may remain until Phase 4c decommissioning. */
 export function assertClosedProductionCopyGraph(config: Config) {
   const selected = config.vars.WORK_COPY_BINDINGS_STAGED;
   assert.ok(
-    selected === undefined || ['true', 'false'].includes(selected),
-    'Invalid copy binding stage',
+    selected === undefined || selected === 'false',
+    'Retired Work copy bindings must not be staged',
   );
-  const staged = selected === 'true';
   assert.equal(
     config.vars.WORK_COPY_ACTIVATION_PROFILE,
     'closed',
@@ -44,23 +37,13 @@ export function assertClosedProductionCopyGraph(config: Config) {
     undefined,
     'Ordinary promotion must not retain a productive disclosure selector',
   );
-  if (staged) {
-    assert.equal(config.vars.WORK_SCHEMA_ENABLED, 'true', 'Copy bindings require enrolled schema');
-    for (const name of CLOSED_OP_COPY_VARS)
-      assert.equal(config.vars[name], 'false', 'Staged copy gates must remain disabled');
+  for (const name of CLOSED_OP_COPY_VARS) {
+    assert.ok(
+      config.vars[name] === undefined || config.vars[name] === 'false',
+      'Retired copy gates must remain disabled',
+    );
   }
-  const expected: Service[] = staged
-    ? COPY_BINDING_EDGES.filter(([from]) => from === 'op').map(([, binding, to, entrypoint]) => ({
-        binding,
-        service:
-          to === 'checkpoint'
-            ? PRODUCTION_WORK_TARGET.checkpoint
-            : `${PRODUCTION_COPY_PREFIX}-${to}`,
-        entrypoint,
-      }))
-    : config.vars.WORK_SCHEMA_ENABLED === 'true'
-      ? [checkpoint]
-      : [];
+  const expected: Service[] = config.vars.WORK_SCHEMA_ENABLED === 'true' ? [checkpoint] : [];
   const sort = (services: Service[]) =>
     [...services].sort((a, b) => a.binding.localeCompare(b.binding));
   assert.deepEqual(
@@ -68,21 +51,7 @@ export function assertClosedProductionCopyGraph(config: Config) {
     sort(expected),
     'Production Work named capability graph differs from the closed selection',
   );
-  return staged;
-}
-
-/** New companions are provisioned separately; ordinary OP promotions never create them. */
-export function assertCopyCompanionsPresent(value: unknown) {
-  assert.ok(Array.isArray(value) && value.length <= 100, 'Bounded copy companion roster required');
-  const names = value.map((item: unknown) => {
-    assert.ok(item && typeof item === 'object' && 'id' in item && typeof item.id === 'string');
-    return item.id;
-  });
-  assert.equal(new Set(names).size, names.length, 'Duplicate Worker roster identity');
-  assert.ok(
-    productionCopyCompanions().every((name) => names.includes(name)),
-    'Closed copy companion is absent',
-  );
+  return false;
 }
 
 /** Ordinary CI must not replace an operator's active copy/cleanup configuration. */
@@ -129,6 +98,6 @@ export async function closedCopyDeployment(get: (path: string) => Promise<unknow
     !bindings.some((b) => b.name === 'WORK_COPY_ACTIVATION_DISCLOSURE_DIGEST'),
     'Active Work copy requires separate reviewed deactivation',
   );
-  assert.equal(await active(), id, 'Current OP deployment changed during preflight');
+  assert.equal(await active(), id, 'Active OP version changed during preflight');
   return id;
 }

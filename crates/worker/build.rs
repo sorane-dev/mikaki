@@ -21,37 +21,6 @@ fn main() {
     println!("cargo:rerun-if-changed=ui/ProductWorkspace.svelte");
     println!("cargo:rerun-if-changed=ui/native-workspace.ts");
     println!("cargo:rerun-if-changed=ui/webmcp.ts");
-    for source in [
-        "work-sources.ts",
-        "work-sources.html",
-        "work-source-view.ts",
-        "work-webmcp.ts",
-        "work-assistant.ts",
-        "webmcp.ts",
-        "WorkWebMcp.svelte",
-        "WorkSteps.svelte",
-        "work-compose-view.ts",
-        "work-copy.ts",
-        "work-copy.html",
-        "work-copy-view.ts",
-        "WorkCopy.svelte",
-        "WorkCopySession.svelte",
-        "WorkCopyWorkspace.svelte",
-        "WorkSources.svelte",
-        "WorkJourneyIntro.svelte",
-        "WorkJourneyDemo.svelte",
-        "work-task-demo.ts",
-        "WorkSourceWorkspace.svelte",
-        "WorkSourceSession.svelte",
-        "work-preparations.ts",
-        "work-preparations.html",
-        "work-preparation-view.ts",
-        "WorkPreparations.svelte",
-        "WorkPreparationWorkspace.svelte",
-        "WorkPreparationSession.svelte",
-    ] {
-        println!("cargo:rerun-if-changed=ui/{source}");
-    }
     println!("cargo:rerun-if-changed=ui/OwnerPasskeys.svelte");
     println!("cargo:rerun-if-changed=ui/OwnerNameSharing.svelte");
     println!("cargo:rerun-if-changed=ui/vault-owner-name-sharing.ts");
@@ -181,33 +150,7 @@ fn main() {
     assert!(status.success(), "Worker UI Svelte check failed");
     let vite = manifest.join("../../node_modules/.bin/vite");
     println!("cargo:rerun-if-env-changed=MIKAKI_UI_COVERAGE");
-    let mut assistant_build = Command::new(repository.join("node_modules/.bin/esbuild"));
-    assistant_build
-        .arg(manifest.join("ui/work-assistant.ts"))
-        .args(["--bundle", "--platform=browser", "--format=esm", "--minify"])
-        .arg(format!(
-            "--outfile={}",
-            output.join("work-assistant.js").display()
-        ));
-    if env::var("MIKAKI_UI_COVERAGE").as_deref() == Ok("1") {
-        assistant_build.arg("--sourcemap=external");
-    }
-    let status = assistant_build
-        .status()
-        .expect("esbuild is required; run npm ci");
-    assert!(status.success(), "Work assistant build failed");
-    for entry in [
-        "login",
-        "vault",
-        "admin",
-        "complete",
-        "logout",
-        "waitlist",
-        "work-sources",
-        "work-preparations",
-        "work-copy",
-        "work-task-demo",
-    ] {
+    for entry in ["login", "vault", "admin", "complete", "logout", "waitlist"] {
         let status = Command::new(&vite)
             .arg("build")
             .arg("--config")
