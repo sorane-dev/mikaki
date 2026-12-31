@@ -2,8 +2,9 @@ use mikaki_identity::{
     card::{CardPreview, DocumentType},
     evidence::{TrustedKey, VerifiedDocument},
     verified_claims::{
-        Error, MAX_REQUEST_BYTES, TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1, VerifiedClaimName,
-        VerifiedClaimsRequest, VerifiedIdentitySource, format_rfc3339_utc,
+        Error, MAX_REQUEST_BYTES, PassportProjection, TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1,
+        VerifiedClaimName, VerifiedClaimsRequest, VerifiedIdentitySource, format_rfc3339_utc,
+        linked_passport_document_from_projection,
     },
 };
 use serde_json::{Value, json};
@@ -38,11 +39,14 @@ fn card_doc(
             document_type,
             expiry_date: expiry.map(Into::into),
             backend_verifiable: true,
+            nationality: None,
         },
         trusted_key_id: KEY_ID.into(),
         verified_at: NOW - 60,
         assurance: "issuer_signed_static_data".into(),
         attributes_source: "input_support_ef".into(),
+        checked_data_groups: None,
+        evidence_valid_until: None,
     }
 }
 
@@ -382,4 +386,251 @@ fn output_excludes_sensitive_card_fields_and_formats_rfc3339_boundaries() {
         "2024-02-29T23:59:59Z"
     );
     assert_eq!(format_rfc3339_utc(NOW).unwrap(), "2026-12-31T12:00:00Z");
+}
+
+fn passport_projection(
+    birth_date_full: Option<&str>,
+    full_name_dg11: Option<&str>,
+) -> PassportProjection {
+    PassportProjection {
+        name_mrz: "MIKAKI TARO".into(),
+        issuing_state: "JPN".into(),
+        nationality: "JPN".into(),
+        birth_date_mrz: "080101".into(),
+        expiry_date_mrz: "350101".into(),
+        sex_mrz: "M".into(),
+        birth_date_full: birth_date_full.map(Into::into),
+        full_name_dg11: full_name_dg11.map(Into::into),
+    }
+}
+
+#[test]
+fn linked_passport_dg1_only_projects_mrz_claims_and_rejects_century_inference() {
+    let fp = "passport-policy-fp-1";
+    let doc = linked_passport_document_from_projection(
+        &passport_projection(None, None),
+        fp,
+        NOW - 30,
+        NOW + 3_600,
+    )
+    .unwrap();
+    assert_eq!(doc.attributes.birth_date, "");
+    assert_eq!(doc.attributes.address, "");
+    assert_eq!(doc.attributes.expiry_date, None);
+    assert_eq!(doc.attributes.nationality.as_deref(), Some("JPN"));
+    assert_eq!(doc.attributes_source, "passport_dg1");
+    assert_eq!(doc.checked_data_groups.as_deref(), Some(&[1][..]));
+
+    let source = VerifiedIdentitySource::from_linked_passport(&doc, fp, NOW + 7_200, NOW).unwrap();
+    assert_eq!(source.document_type(), DocumentType::Passport);
+    assert_eq!(source.evidence_valid_until(), NOW + 3_600);
+    assert_eq!(
+        source.available_claims(),
+        vec![
+            VerifiedClaimName::Name,
+            VerifiedClaimName::Gender,
+            VerifiedClaimName::Nationality,
+        ]
+    );
+
+    let req = parse(request_for(json!({
+        "name": null,
+        "nationality": null,
+        "gender": null,
+    })));
+    let vc = req
+        .project(
+            &source,
+            &[
+                VerifiedClaimName::Name,
+                VerifiedClaimName::Nationality,
+                VerifiedClaimName::Gender,
+            ],
+            NOW,
+        )
+        .unwrap()
+        .verified_claims()
+        .clone();
+    assert_eq!(vc["claims"]["name"], "MIKAKI TARO");
+    assert_eq!(vc["claims"]["nationality"], "JPN");
+    assert_eq!(vc["claims"]["gender"], "M");
+    let ev = &vc["verification"]["evidence"][0];
+    assert_eq!(ev["document_details"]["type"], "passport");
+    assert!(ev["document_details"].get("date_of_expiry").is_none());
+    assert_eq!(ev["mikaki_assurance"]["checked_data_groups"], json!([1]));
+    assert_eq!(ev["mikaki_assurance"]["live_possession_verified"], false);
+
+    for unavailable in [
+        VerifiedClaimName::AgeOver18,
+        VerifiedClaimName::AgeOver20,
+        VerifiedClaimName::Birthdate,
+        VerifiedClaimName::Address,
+        VerifiedClaimName::DocumentExpiryDate,
+    ] {
+        let req = parse(request_for(json!({ unavailable.as_str(): null })));
+        assert_eq!(
+            req.project(&source, &[unavailable], NOW),
+            Err(Error::ClaimUnavailable),
+            "expected ClaimUnavailable for {unavailable:?}"
+        );
+    }
+}
+
+#[test]
+fn linked_passport_dg1_dg11_prefers_dg11_and_allows_age_predicates() {
+    let fp = "passport-policy-fp-2";
+    let doc = linked_passport_document_from_projection(
+        &passport_projection(Some("2008-01-01"), Some("MIKAKI TARO DG11")),
+        fp,
+        NOW - 30,
+        NOW + 3_600,
+    )
+    .unwrap();
+    assert_eq!(doc.attributes_source, "passport_dg1_dg11");
+    assert_eq!(doc.checked_data_groups.as_deref(), Some(&[1, 11][..]));
+
+    let source = VerifiedIdentitySource::from_linked_passport(&doc, fp, NOW + 1_800, NOW).unwrap();
+    assert_eq!(source.evidence_valid_until(), NOW + 1_800);
+
+    let req = parse(request_for(json!({
+        "name": null,
+        "nationality": null,
+        "age_over_18": null,
+        "age_over_20": null,
+        "birthdate": null,
+    })));
+    let vc = req
+        .project(
+            &source,
+            &[
+                VerifiedClaimName::Name,
+                VerifiedClaimName::Nationality,
+                VerifiedClaimName::AgeOver18,
+                VerifiedClaimName::AgeOver20,
+                VerifiedClaimName::Birthdate,
+            ],
+            NOW,
+        )
+        .unwrap()
+        .verified_claims()
+        .clone();
+    assert_eq!(vc["claims"]["name"], "MIKAKI TARO DG11");
+    assert_eq!(vc["claims"]["nationality"], "JPN");
+    assert_eq!(vc["claims"]["age_over_18"], true);
+    assert_eq!(vc["claims"]["age_over_20"], false);
+    assert_eq!(vc["claims"]["birthdate"], "2008-01-01");
+    assert_eq!(
+        vc["verification"]["evidence"][0]["mikaki_assurance"]["checked_data_groups"],
+        json!([1, 11])
+    );
+
+    for unavailable in [
+        VerifiedClaimName::Address,
+        VerifiedClaimName::DocumentExpiryDate,
+    ] {
+        let req = parse(request_for(json!({ unavailable.as_str(): null })));
+        assert_eq!(
+            req.project(&source, &[unavailable], NOW),
+            Err(Error::ClaimUnavailable)
+        );
+    }
+}
+
+#[test]
+fn linked_passport_fails_closed_on_policy_expiry_and_tampering() {
+    let fp = "passport-policy-fp-3";
+    assert_eq!(
+        linked_passport_document_from_projection(
+            &passport_projection(Some("2008-02-30"), None),
+            fp,
+            NOW - 10,
+            NOW + 3_600,
+        )
+        .unwrap_err(),
+        Error::InvalidEvidence
+    );
+
+    let dg1_doc = linked_passport_document_from_projection(
+        &passport_projection(None, None),
+        fp,
+        NOW - 10,
+        NOW + 3_600,
+    )
+    .unwrap();
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&dg1_doc, "other-fp", NOW + 7_200, NOW),
+        Err(Error::InvalidEvidence)
+    );
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&dg1_doc, fp, NOW, NOW),
+        Err(Error::EvidenceExpired)
+    );
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&dg1_doc, fp, NOW + 7_200, NOW + 3_600),
+        Err(Error::EvidenceExpired)
+    );
+
+    let mut tampered_birth =
+        serde_json::from_value::<VerifiedDocument>(serde_json::to_value(&dg1_doc).unwrap())
+            .unwrap();
+    tampered_birth.attributes.birth_date = "2008-01-01".into();
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&tampered_birth, fp, NOW + 7_200, NOW),
+        Err(Error::InvalidEvidence)
+    );
+
+    let mut tampered_source =
+        serde_json::from_value::<VerifiedDocument>(serde_json::to_value(&dg1_doc).unwrap())
+            .unwrap();
+    tampered_source.attributes_source = "passport_dg1_dg11".into();
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&tampered_source, fp, NOW + 7_200, NOW),
+        Err(Error::InvalidEvidence)
+    );
+
+    let mut tampered_address =
+        serde_json::from_value::<VerifiedDocument>(serde_json::to_value(&dg1_doc).unwrap())
+            .unwrap();
+    tampered_address.attributes.address = "Tokyo".into();
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&tampered_address, fp, NOW + 7_200, NOW),
+        Err(Error::InvalidEvidence)
+    );
+
+    let mut tampered_expiry =
+        serde_json::from_value::<VerifiedDocument>(serde_json::to_value(&dg1_doc).unwrap())
+            .unwrap();
+    tampered_expiry.attributes.expiry_date = Some("2035-01-01".into());
+    assert_eq!(
+        VerifiedIdentitySource::from_linked_passport(&tampered_expiry, fp, NOW + 7_200, NOW),
+        Err(Error::InvalidEvidence)
+    );
+}
+
+#[test]
+fn card_verified_document_json_remains_backwards_compatible() {
+    let legacy_json = json!({
+        "attributes": {
+            "name": "Taro Mikaki",
+            "address": "1-2-3 Chiyoda, Tokyo",
+            "birth_date": "2008-01-01",
+            "gender": "1",
+            "verification": "issuer_signed_static_data",
+            "document_type": "my_number_card",
+            "expiry_date": "2030-12-31",
+            "backend_verifiable": true
+        },
+        "trusted_key_id": KEY_ID,
+        "verified_at": NOW - 60,
+        "assurance": "issuer_signed_static_data",
+        "attributes_source": "input_support_ef"
+    });
+    let doc: VerifiedDocument = serde_json::from_value(legacy_json).unwrap();
+    assert_eq!(doc.attributes.nationality, None);
+    assert_eq!(doc.checked_data_groups, None);
+    assert_eq!(doc.evidence_valid_until, None);
+    let roundtrip = serde_json::to_value(&doc).unwrap();
+    assert!(roundtrip["attributes"].get("nationality").is_none());
+    assert!(roundtrip.get("checked_data_groups").is_none());
+    assert!(roundtrip.get("evidence_valid_until").is_none());
 }

@@ -16,11 +16,14 @@ fn document() -> VerifiedDocument {
             document_type: DocumentType::MyNumberCard,
             expiry_date: None,
             backend_verifiable: true,
+            nationality: None,
         },
         trusted_key_id: "operator-pinned-card-key".into(),
         verified_at: NOW - 60,
         assurance: "issuer_signed_static_data".into(),
         attributes_source: "input_support_ef".into(),
+        checked_data_groups: None,
+        evidence_valid_until: None,
     }
 }
 fn claims() -> Value {

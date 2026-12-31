@@ -76,7 +76,7 @@ pub(crate) enum AuthorizationSnapshot {
     Unavailable,
 }
 fn document_deadline(
-    env: &worker::Env,
+    trust: &[TrustedKey],
     raw: &str,
     at: u64,
 ) -> worker::Result<Option<(VerifiedDocument, u64)>> {
@@ -84,7 +84,6 @@ fn document_deadline(
         return Err(server_error());
     }
     let document: VerifiedDocument = serde_json::from_str(raw).map_err(|_| server_error())?;
-    let (trust, _) = trust_policy(env)?;
     let Some(key) = trust.iter().find(|key| {
         key.id == document.trusted_key_id
             && key.document_type == document.attributes.document_type
@@ -103,6 +102,51 @@ fn document_deadline(
     }
     Ok(Some((document, deadline)))
 }
+fn resolve_verified_source(
+    raw: &str,
+    row_policy_hash: &str,
+    card_policy: Option<&(Vec<TrustedKey>, String)>,
+    passport_policy: Option<&(mikaki_identity::passport::Policy, String, u64)>,
+    at: u64,
+) -> worker::Result<Option<(VerifiedIdentitySource, u64)>> {
+    if raw.len() > 8192 {
+        return Err(server_error());
+    }
+    let document: VerifiedDocument = serde_json::from_str(raw).map_err(|_| server_error())?;
+    let source = match document.attributes.document_type {
+        mikaki_identity::card::DocumentType::Passport => {
+            let Some((p_policy, p_hash, p_until)) = passport_policy else {
+                return Ok(None);
+            };
+            if row_policy_hash != p_hash {
+                return Ok(None);
+            }
+            VerifiedIdentitySource::from_linked_passport(
+                &document,
+                &p_policy.fingerprint(),
+                *p_until,
+                at,
+            )
+        }
+        mikaki_identity::card::DocumentType::MyNumberCard
+        | mikaki_identity::card::DocumentType::DrivingLicense => {
+            let Some((trust, c_hash)) = card_policy else {
+                return Ok(None);
+            };
+            if row_policy_hash != c_hash {
+                return Ok(None);
+            }
+            VerifiedIdentitySource::from_card_document(&document, trust, at)
+        }
+    };
+    match source {
+        Ok(source) => {
+            let until = source.evidence_valid_until();
+            Ok(Some((source, until)))
+        }
+        Err(_) => Ok(None),
+    }
+}
 pub(crate) async fn authorization_snapshot(
     env: &worker::Env,
     db: &D1Database,
@@ -110,39 +154,82 @@ pub(crate) async fn authorization_snapshot(
     client: &str,
     request: &ClaimsRequest,
 ) -> worker::Result<AuthorizationSnapshot> {
-    let (trust, policy) = trust_policy(env)?;
-    let row=db.prepare("SELECT r.document_id,d.document_json,r.fields_json,r.version,d.policy_hash \
-        FROM identity_claim_release r JOIN identity_document d ON d.document_id=r.document_id AND d.account_id=r.account_id \
-        JOIN account_security a ON a.account_id=r.account_id JOIN client c ON c.client_id=r.client_id \
-        JOIN app_connection g ON g.account_id=r.account_id AND g.client_id=r.client_id \
-        WHERE r.account_id=?1 AND r.client_id=?2 AND r.active=1 AND r.expires_at>unixepoch() \
-        AND a.active=1 AND a.epoch=r.epoch AND a.epoch=d.epoch AND c.active=1 AND c.revision=r.client_revision \
-        AND g.active=1 AND g.grant_version=r.connection_grant_version \
-        AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash=?3")
-        .bind(&[js(account),js(client),js(&policy)])?.first::<ReleaseSnapshot>(None).await?;
-    let Some(row) = row else {
-        return Ok(AuthorizationSnapshot::ConsentRequired);
-    };
     let at = now()?;
-    let Some((document, _)) = document_deadline(env, &row.document_json, at)? else {
-        return Ok(AuthorizationSnapshot::Unavailable);
-    };
-    if row.fields_json.len() > 256 {
-        return Err(server_error());
-    }
-    let consent: Vec<String> =
-        serde_json::from_str(&row.fields_json).map_err(|_| server_error())?;
     match request {
-        ClaimsRequest::LinkedAge(age_req) => match age_req.project(&document, &consent, at) {
-            Ok(_) => Ok(AuthorizationSnapshot::Granted(row)),
-            Err(AgeError::ConsentRequired) => Ok(AuthorizationSnapshot::ConsentRequired),
-            Err(_) => Ok(AuthorizationSnapshot::Unavailable),
-        },
+        ClaimsRequest::LinkedAge(age_req) => {
+            let Some((trust, policy)) = optional_trust_policy(env)? else {
+                return Ok(AuthorizationSnapshot::ConsentRequired);
+            };
+            let row = db
+                .prepare("SELECT r.document_id,d.document_json,r.fields_json,r.version,d.policy_hash \
+                    FROM identity_claim_release r JOIN identity_document d ON d.document_id=r.document_id AND d.account_id=r.account_id \
+                    JOIN account_security a ON a.account_id=r.account_id JOIN client c ON c.client_id=r.client_id \
+                    JOIN app_connection g ON g.account_id=r.account_id AND g.client_id=r.client_id \
+                    WHERE r.account_id=?1 AND r.client_id=?2 AND r.active=1 AND r.expires_at>unixepoch() \
+                    AND a.active=1 AND a.epoch=r.epoch AND a.epoch=d.epoch AND c.active=1 AND c.revision=r.client_revision \
+                    AND g.active=1 AND g.grant_version=r.connection_grant_version \
+                    AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash=?3")
+                .bind(&[js(account), js(client), js(&policy)])?
+                .first::<ReleaseSnapshot>(None)
+                .await?;
+            let Some(row) = row else {
+                return Ok(AuthorizationSnapshot::ConsentRequired);
+            };
+            let Some((document, _)) = document_deadline(&trust, &row.document_json, at)? else {
+                return Ok(AuthorizationSnapshot::Unavailable);
+            };
+            if row.fields_json.len() > 256 {
+                return Err(server_error());
+            }
+            let consent: Vec<String> =
+                serde_json::from_str(&row.fields_json).map_err(|_| server_error())?;
+            match age_req.project(&document, &consent, at) {
+                Ok(_) => Ok(AuthorizationSnapshot::Granted(row)),
+                Err(AgeError::ConsentRequired) => Ok(AuthorizationSnapshot::ConsentRequired),
+                Err(_) => Ok(AuthorizationSnapshot::Unavailable),
+            }
+        }
         ClaimsRequest::VerifiedClaims(vc_req) => {
-            let Ok(source) = VerifiedIdentitySource::from_card_document(&document, &trust, at)
+            let card_policy = optional_trust_policy(env)?;
+            let passport_policy = passport::active_policy(env)?;
+            if card_policy.is_none() && passport_policy.is_none() {
+                return Ok(AuthorizationSnapshot::ConsentRequired);
+            }
+            let card_hash = card_policy.as_ref().map(|(_, h)| h.as_str()).unwrap_or("");
+            let passport_hash = passport_policy
+                .as_ref()
+                .map(|(_, h, _)| h.as_str())
+                .unwrap_or("");
+            let row = db
+                .prepare("SELECT r.document_id,d.document_json,r.fields_json,r.version,d.policy_hash \
+                    FROM identity_claim_release r JOIN identity_document d ON d.document_id=r.document_id AND d.account_id=r.account_id \
+                    JOIN account_security a ON a.account_id=r.account_id JOIN client c ON c.client_id=r.client_id \
+                    JOIN app_connection g ON g.account_id=r.account_id AND g.client_id=r.client_id \
+                    WHERE r.account_id=?1 AND r.client_id=?2 AND r.active=1 AND r.expires_at>unixepoch() \
+                    AND a.active=1 AND a.epoch=r.epoch AND a.epoch=d.epoch AND c.active=1 AND c.revision=r.client_revision \
+                    AND g.active=1 AND g.grant_version=r.connection_grant_version \
+                    AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash IN (?3,?4)")
+                .bind(&[js(account), js(client), js(card_hash), js(passport_hash)])?
+                .first::<ReleaseSnapshot>(None)
+                .await?;
+            let Some(row) = row else {
+                return Ok(AuthorizationSnapshot::ConsentRequired);
+            };
+            let Some((source, _)) = resolve_verified_source(
+                &row.document_json,
+                &row.policy_hash,
+                card_policy.as_ref(),
+                passport_policy.as_ref(),
+                at,
+            )?
             else {
                 return Ok(AuthorizationSnapshot::Unavailable);
             };
+            if row.fields_json.len() > 256 {
+                return Err(server_error());
+            }
+            let consent: Vec<String> =
+                serde_json::from_str(&row.fields_json).map_err(|_| server_error())?;
             let Some(consent_claims) = parse_consented_claims(&consent) else {
                 return Ok(AuthorizationSnapshot::Unavailable);
             };
@@ -189,6 +276,7 @@ struct Eligible {
     document_id: String,
     release_version: i64,
     document_json: String,
+    policy_hash: String,
     deadline: u64,
     client_id: String,
     sub: String,
@@ -216,10 +304,21 @@ pub(crate) async fn userinfo(
     if !enabled(env) && !verified_claims_enabled(env) {
         return refused();
     }
-    let (trust, policy) = trust_policy(env)?;
+    let card_policy = optional_trust_policy(env)?;
+    let passport_policy = passport::active_policy(env)?;
+    if card_policy.is_none() && passport_policy.is_none() {
+        return refused();
+    }
+    let card_hash = card_policy.as_ref().map(|(_, h)| h.as_str()).unwrap_or("");
+    let passport_hash = passport_policy
+        .as_ref()
+        .map(|(_, h, _)| h.as_str())
+        .unwrap_or("");
     let row = db
-        .prepare("SELECT * FROM identity_age_eligible WHERE access_hash=?1 AND policy_hash=?2")
-        .bind(&[js(token), js(&policy)])?
+        .prepare(
+            "SELECT * FROM identity_age_eligible WHERE access_hash=?1 AND policy_hash IN (?2,?3)",
+        )
+        .bind(&[js(token), js(card_hash), js(passport_hash)])?
         .first::<Eligible>(None)
         .await?;
     let Some(row) = row else { return refused() };
@@ -227,9 +326,6 @@ pub(crate) async fn userinfo(
         return Err(server_error());
     }
     let at = now()?;
-    let Some((document, document_expiry)) = document_deadline(env, &row.document_json, at)? else {
-        return refused();
-    };
     let consent: Vec<String> =
         serde_json::from_str(&row.fields_json).map_err(|_| server_error())?;
 
@@ -249,6 +345,16 @@ pub(crate) async fn userinfo(
         if !enabled(env) {
             return refused();
         }
+        let Some((trust, c_hash)) = card_policy.as_ref() else {
+            return refused();
+        };
+        if row.policy_hash != *c_hash {
+            return refused();
+        }
+        let Some((document, document_expiry)) = document_deadline(trust, &row.document_json, at)?
+        else {
+            return refused();
+        };
         let Ok(attributes) = request.project(&document, &consent, at) else {
             return refused();
         };
@@ -265,7 +371,14 @@ pub(crate) async fn userinfo(
         if !verified_claims_enabled(env) || !(1..=2).contains(&request.requested_claims().len()) {
             return refused();
         }
-        let Ok(source) = VerifiedIdentitySource::from_card_document(&document, &trust, at) else {
+        let Some((source, document_expiry)) = resolve_verified_source(
+            &row.document_json,
+            &row.policy_hash,
+            card_policy.as_ref(),
+            passport_policy.as_ref(),
+            at,
+        )?
+        else {
             return refused();
         };
         let Some(consent_claims) = parse_consented_claims(&consent) else {
@@ -317,7 +430,7 @@ pub(crate) async fn userinfo(
         AND (SELECT count(*) FROM identity_age_audit WHERE code_hash=e.code_hash)<100 RETURNING receipt_id")
         .bind(&[js(&receipt),js(token),js(&response_digest),JsValue::from_f64(at as f64),JsValue::from_f64(expiry as f64),
             js(signer.kid()),js(&row.code_hash),js(&row.request_hash),js(&row.request_json),js(&row.document_id),
-            JsValue::from_f64(row.release_version as f64),js(&row.fields_json),js(&row.document_json),js(&policy),js(sub),js(&row.client_id),
+            JsValue::from_f64(row.release_version as f64),js(&row.fields_json),js(&row.document_json),js(&row.policy_hash),js(sub),js(&row.client_id),
             js(signer.algorithm()),JsValue::from_f64(key.generation as f64),js(&key.public_jwk)])?
         .first::<Value>(None).await?;
     if result.is_none() {

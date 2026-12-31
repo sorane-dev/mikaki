@@ -110,6 +110,17 @@ fn policy(ctx: &RouteContext<()>) -> worker::Result<(Vec<TrustedKey>, String)> {
     }
     trust_policy(&ctx.env)
 }
+fn optional_trust_policy(env: &worker::Env) -> worker::Result<Option<(Vec<TrustedKey>, String)>> {
+    if env.secret("IDENTITY_TRUSTED_KEYS").is_ok() {
+        return trust_policy(env).map(Some);
+    }
+    if env.var("IDENTITY_TRUST_POLICY_SHA256").is_ok()
+        || env.var("IDENTITY_OPERATOR_CARD_KEY_SHA256").is_ok()
+    {
+        return Err(server_error());
+    }
+    Ok(None)
+}
 fn trust_policy(env: &worker::Env) -> worker::Result<(Vec<TrustedKey>, String)> {
     let raw = Zeroizing::new(env.secret("IDENTITY_TRUSTED_KEYS")?.to_string());
     if let Ok(expected) = env.var("IDENTITY_TRUST_POLICY_SHA256")
@@ -1485,7 +1496,11 @@ pub async fn manage_get(req: Request, ctx: RouteContext<()>) -> worker::Result<R
                 .map_err(|_| server_error())?;
         let a = &document.attributes;
         let csrf = hash(&format!("{}:identity-erase:{id}", owner.secret_hash));
-        items.push_str(&format!("<section><h2>{:?}</h2><dl><dt>氏名</dt><dd>{}</dd><dt>住所</dt><dd>{}</dd><dt>生年月日</dt><dd>{}</dd></dl><form method=post action=/identity/erase><input type=hidden name=document value='{id}'><input type=hidden name=csrf value='{csrf}'><button>紐付けを解除し属性を削除</button></form></section>",a.document_type,escape(&a.name),escape(&a.address),escape(&a.birth_date)));
+        let nationality = match a.nationality.as_deref() {
+            Some(value) => format!("<dt>国籍</dt><dd>{}</dd>", escape(value)),
+            None => String::new(),
+        };
+        items.push_str(&format!("<section><h2>{:?}</h2><dl><dt>氏名</dt><dd>{}</dd><dt>住所</dt><dd>{}</dd><dt>生年月日</dt><dd>{}</dd>{nationality}</dl><form method=post action=/identity/erase><input type=hidden name=document value='{id}'><input type=hidden name=csrf value='{csrf}'><button>紐付けを解除し属性を削除</button></form></section>",a.document_type,escape(&a.name),escape(&a.address),escape(&a.birth_date)));
         items.push_str(&release_management.controls(id)?);
     }
     if items.is_empty() {

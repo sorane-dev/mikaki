@@ -55,6 +55,10 @@ pub struct VerifiedDocument {
     pub verified_at: u64,
     pub assurance: String,
     pub attributes_source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_data_groups: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_valid_until: Option<u64>,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum VerificationError {
@@ -291,6 +295,8 @@ pub fn verify(
                     DocumentType::MyNumberCard => "input_support_ef",
                 }
                 .into(),
+                checked_data_groups: None,
+                evidence_valid_until: None,
             });
         }
     }

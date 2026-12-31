@@ -9,7 +9,7 @@
 //! This module does not advertise Discovery support or wire `/par`/`/userinfo`.
 
 use crate::{
-    card::{DocumentType, valid_date},
+    card::{CardPreview, DocumentType, valid_date},
     claim_profile,
     evidence::{TrustedKey, VerifiedDocument, date_end},
     passport,
@@ -419,6 +419,107 @@ impl VerifiedClaimsRequest {
     }
 }
 
+/// Strict wire projection matching `passport::Dg1Claims` stored in pending `link_only` transactions.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PassportProjection {
+    pub name_mrz: String,
+    pub issuing_state: String,
+    pub nationality: String,
+    pub birth_date_mrz: String,
+    pub expiry_date_mrz: String,
+    pub sex_mrz: String,
+    #[serde(default)]
+    pub birth_date_full: Option<String>,
+    #[serde(default)]
+    pub full_name_dg11: Option<String>,
+}
+
+impl Drop for PassportProjection {
+    fn drop(&mut self) {
+        self.name_mrz.zeroize();
+        self.issuing_state.zeroize();
+        self.nationality.zeroize();
+        self.birth_date_mrz.zeroize();
+        self.expiry_date_mrz.zeroize();
+        self.sex_mrz.zeroize();
+        if let Some(date) = &mut self.birth_date_full {
+            date.zeroize();
+        }
+        if let Some(name) = &mut self.full_name_dg11 {
+            name.zeroize();
+        }
+    }
+}
+
+/// Converts a verified passport `link_only` projection into a persisted `VerifiedDocument`.
+/// Never infers a century from 2-digit MRZ `birth_date_mrz` or `expiry_date_mrz`.
+pub fn linked_passport_document_from_projection(
+    projection: &PassportProjection,
+    policy_fingerprint: &str,
+    verified_at: u64,
+    evidence_valid_until: u64,
+) -> Result<VerifiedDocument, Error> {
+    let valid_code = |code: &str| code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase());
+    if policy_fingerprint.is_empty()
+        || policy_fingerprint.len() > 128
+        || verified_at == 0
+        || evidence_valid_until <= verified_at
+        || !valid_code(&projection.issuing_state)
+        || !valid_code(&projection.nationality)
+        || projection.name_mrz.trim().is_empty()
+    {
+        return Err(Error::InvalidEvidence);
+    }
+    let gender = match projection.sex_mrz.as_str() {
+        "M" => "M".to_owned(),
+        "F" => "F".to_owned(),
+        "<" | "" => String::new(),
+        _ => return Err(Error::InvalidEvidence),
+    };
+    if let Some(ref full_name) = projection.full_name_dg11
+        && full_name.trim().is_empty()
+    {
+        return Err(Error::InvalidEvidence);
+    }
+    if let Some(ref birth_date) = projection.birth_date_full
+        && !valid_date(birth_date)
+    {
+        return Err(Error::InvalidEvidence);
+    }
+    let has_dg11 = projection.birth_date_full.is_some() || projection.full_name_dg11.is_some();
+    let name = projection
+        .full_name_dg11
+        .clone()
+        .unwrap_or_else(|| projection.name_mrz.clone());
+    let birth_date = projection.birth_date_full.clone().unwrap_or_default();
+
+    Ok(VerifiedDocument {
+        attributes: CardPreview {
+            name,
+            address: String::new(),
+            birth_date,
+            gender,
+            verification: "passport_csca_pa".into(),
+            document_type: DocumentType::Passport,
+            expiry_date: None,
+            backend_verifiable: false,
+            nationality: Some(projection.nationality.clone()),
+        },
+        trusted_key_id: policy_fingerprint.to_owned(),
+        verified_at,
+        assurance: "issuer_signed_static_data".into(),
+        attributes_source: if has_dg11 {
+            "passport_dg1_dg11"
+        } else {
+            "passport_dg1"
+        }
+        .into(),
+        checked_data_groups: Some(if has_dg11 { vec![1, 11] } else { vec![1] }),
+        evidence_valid_until: Some(evidence_valid_until),
+    })
+}
+
 /// Normalized authoritative document attributes eligible for OID4IDA 1.0 projection.
 /// Deliberately not `Deserialize`: construct only from verified issuer evidence.
 ///
@@ -574,6 +675,84 @@ impl VerifiedIdentitySource {
             nationality,
             document_expiry_date: None,
             checked_data_groups: Some(report.checked_data_groups.clone()),
+        })
+    }
+
+    /// Builds a normalized source from a linked Passport `VerifiedDocument` stored in `identity_document`.
+    /// Fails closed on policy mismatch, expiry, tampered data groups, or unexpected fields.
+    pub fn from_linked_passport(
+        document: &VerifiedDocument,
+        expected_policy_fingerprint: &str,
+        policy_valid_until: u64,
+        now: u64,
+    ) -> Result<Self, Error> {
+        let attrs = &document.attributes;
+        if attrs.document_type != DocumentType::Passport
+            || document.assurance != "issuer_signed_static_data"
+            || attrs.verification != "passport_csca_pa"
+            || expected_policy_fingerprint.is_empty()
+            || document.trusted_key_id != expected_policy_fingerprint
+            || document.verified_at == 0
+            || document.verified_at > now
+            || !attrs.address.is_empty()
+            || attrs.expiry_date.is_some()
+        {
+            return Err(Error::InvalidEvidence);
+        }
+        let doc_until = document
+            .evidence_valid_until
+            .ok_or(Error::InvalidEvidence)?;
+        let evidence_valid_until = doc_until.min(policy_valid_until);
+        if evidence_valid_until <= now {
+            return Err(Error::EvidenceExpired);
+        }
+        let groups = document
+            .checked_data_groups
+            .as_ref()
+            .ok_or(Error::InvalidEvidence)?;
+        let birthdate = match (groups.as_slice(), document.attributes_source.as_str()) {
+            ([1], "passport_dg1") => {
+                if !attrs.birth_date.is_empty() {
+                    return Err(Error::InvalidEvidence);
+                }
+                None
+            }
+            ([1, 11], "passport_dg1_dg11") => {
+                if attrs.birth_date.is_empty() {
+                    None
+                } else if valid_date(&attrs.birth_date) {
+                    Some(attrs.birth_date.clone())
+                } else {
+                    return Err(Error::InvalidEvidence);
+                }
+            }
+            _ => return Err(Error::InvalidEvidence),
+        };
+        let nationality = match attrs.nationality.as_deref() {
+            Some(nat) if nat.len() == 3 && nat.bytes().all(|b| b.is_ascii_uppercase()) => {
+                Some(nat.to_owned())
+            }
+            Some(_) => return Err(Error::InvalidEvidence),
+            None => None,
+        };
+        let gender = match attrs.gender.as_str() {
+            "M" | "F" => Some(attrs.gender.clone()),
+            "" => None,
+            _ => return Err(Error::InvalidEvidence),
+        };
+        let name = (!attrs.name.trim().is_empty()).then(|| attrs.name.clone());
+
+        Ok(Self {
+            document_type: DocumentType::Passport,
+            verified_at: document.verified_at,
+            evidence_valid_until,
+            name,
+            address_formatted: None,
+            birthdate,
+            gender,
+            nationality,
+            document_expiry_date: None,
+            checked_data_groups: Some(groups.clone()),
         })
     }
 
