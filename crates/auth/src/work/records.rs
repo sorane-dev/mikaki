@@ -35,17 +35,3 @@ pub(super) fn decode<T: DeserializeOwned>(kind: &str, text: &str) -> Result<T, D
     }
     Ok(record.data)
 }
-
-pub(super) fn state(revision: u64, revoked: bool) -> Result<(), Denied> {
-    // v1 has only initial state and one idempotent irreversible revocation.
-    if (revision, revoked) != (1, false) && (revision, revoked) != (2, true) {
-        return Err(Denied::InvalidInput);
-    }
-    Ok(())
-}
-
-pub(super) fn producer(producer: &delegation::ProducerRevision) -> Result<(), Denied> {
-    // Revisions captured at review may include a revoked retained producer.
-    stored_number(producer.grant_revision(), false)?;
-    stored_number(producer.run_revision(), false)
-}
