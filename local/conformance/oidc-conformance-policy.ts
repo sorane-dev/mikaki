@@ -169,10 +169,7 @@ function validatePlanSpec(planKey: string, raw: unknown): OidcPlanSpec {
 
   let expectedModules: string[] | null = null;
   if (raw.expectedModules !== null && raw.expectedModules !== undefined) {
-    expectedModules = assertUniqueStrings(
-      raw.expectedModules,
-      `plans.${planKey}.expectedModules`,
-    );
+    expectedModules = assertUniqueStrings(raw.expectedModules, `plans.${planKey}.expectedModules`);
     if (expectedModules.length !== raw.expectedTotalModules) {
       throw new Error(
         `Invalid baseline: plans.${planKey}.expectedModules length (${expectedModules.length}) does not match expectedTotalModules (${raw.expectedTotalModules})`,

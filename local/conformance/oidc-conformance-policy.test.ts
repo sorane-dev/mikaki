@@ -230,10 +230,7 @@ test('CLI parser accepts valid options and rejects unsafe or unknown arguments',
   );
   assert.throws(
     () =>
-      resolveOidcCliArgs(
-        ['--plan', 'config', '--suite-url', 'https://example.com:8443'],
-        baseline,
-      ),
+      resolveOidcCliArgs(['--plan', 'config', '--suite-url', 'https://example.com:8443'], baseline),
     /not an allowed local suite host/,
   );
   assert.throws(() => resolveOidcCliArgs(['--plan', 'config', '--bogus'], baseline), /Unknown CLI/);

@@ -205,19 +205,40 @@ try {
                 authenticatorId,
                 enabled: true,
               });
-              if (new URL(page.url()).pathname === '/login') {
-                await page
-                  .locator('#passkey')
-                  .click({ timeout: 5000 })
-                  .catch((error) => {
-                    if (new URL(page.url()).pathname === '/login') throw error;
-                  });
+              try {
+                if (new URL(page.url()).pathname === '/login') {
+                  await page
+                    .locator('#passkey')
+                    .click({ timeout: 5000 })
+                    .catch((error) => {
+                      if (new URL(page.url()).pathname === '/login') throw error;
+                    });
+                }
+                const loginDeadline = Date.now() + 30_000;
+                while (Date.now() < loginDeadline && new URL(page.url()).pathname === '/login') {
+                  if (
+                    await page
+                      .locator('#connection-approve')
+                      .isVisible()
+                      .catch(() => false)
+                  ) {
+                    await page.locator('#connection-approve').click({ timeout: 5000 });
+                    await page.waitForURL((target) => target.pathname !== '/login', {
+                      timeout: 30_000,
+                    });
+                    break;
+                  }
+                  await page.waitForTimeout(200);
+                }
+                if (new URL(page.url()).pathname === '/login') {
+                  throw new Error('Login page did not redirect within 30000ms');
+                }
+              } finally {
+                await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {
+                  authenticatorId,
+                  enabled: false,
+                });
               }
-              await page.waitForURL((target) => target.pathname !== '/login', { timeout: 30_000 });
-              await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {
-                authenticatorId,
-                enabled: false,
-              });
             }
           }
           if (
