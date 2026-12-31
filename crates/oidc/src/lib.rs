@@ -2,6 +2,7 @@
 mod client_assertion;
 mod code;
 mod dbsc;
+mod delegation_bridge;
 mod dpop;
 mod es256;
 mod exchange;
@@ -23,6 +24,11 @@ pub use dbsc::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use dbsc::{verify_dbsc_refresh, verify_dbsc_registration};
+pub use delegation_bridge::{
+    DelegatedEnforcementAudit, DelegationBridgeError, VerifiedDelegatedEnforcement,
+    auth_to_rar_details, build_delegated_access_token_claims, digest_to_dpop_thumbprint,
+    dpop_thumbprint_to_digest, evaluate_verified_delegated_request, rar_to_auth_details,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use dpop::verify_dpop_proof;
 pub use dpop::verify_dpop_proof_async;

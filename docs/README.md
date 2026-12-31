@@ -44,6 +44,7 @@ Start with [architecture](architecture.md) for responsibilities and trust bounda
 | FAPI readiness | [FAPI 2.0 fit/gap and DPoP HTTPS receipt](fapi2-readiness.md), persistent authority/PAR and certification gates |
 | Vault implementation gaps | [Fit/gap matrix, dependencies, and acceptance backlog](vault-fit-gap.md) |
 | Connect a remote MCP client through OAuth | [Preregistered public-client profile, consent and qualification gates](agent-oauth.md) |
+| Bounded delegation consent model (#352) | [Separated consent records, RFC 9396 narrowing, TS 27560/DPV & Grant Management mapping](delegation-consent-model.md) |
 | Save an approved AI suggestion | [Verified encrypted commit, atomicity and retry/recovery](vault-approved-commit.md) |
 | Typed attribute proposals | [Explicit capability, exact review and domain authority](vault-attribute-proposals.md), [ADR 0013](adr/0013-agent-proposal-authority.md) |
 | Typed owner data | [Encrypted note schema, validation, import/export and provenance](vault-typed-attributes.md) |

@@ -91,6 +91,10 @@ impl Digest {
         Ok(Self(bytes))
     }
 
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
     pub fn to_hex(self) -> String {
         self.0.iter().map(|b| format!("{b:02x}")).collect()
     }
@@ -375,7 +379,7 @@ impl AuthorizationDetail {
         true
     }
 
-    fn permits(
+    pub fn permits(
         &self,
         location: &str,
         action: &str,
@@ -699,6 +703,14 @@ impl VerifiedActor {
         &self.run.0
     }
 
+    pub fn client_id(&self) -> &str {
+        &self.client.0
+    }
+
+    pub fn workload_id(&self) -> &str {
+        &self.workload.0
+    }
+
     pub fn grant_id(&self) -> &str {
         &self.grant.0
     }
@@ -773,6 +785,22 @@ impl DelegationGrant {
 
     pub fn id(&self) -> &str {
         &self.id.0
+    }
+
+    pub fn owner_id(&self) -> &str {
+        &self.owner.0
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.client_id.0
+    }
+
+    pub fn workload_id(&self) -> &str {
+        &self.workload_id.0
+    }
+
+    pub fn consent_id(&self) -> &str {
+        &self.consent_id.0
     }
 
     pub fn revision(&self) -> u64 {
@@ -1012,6 +1040,18 @@ impl IssuedDelegatedToken {
 
     pub fn run_id(&self) -> &str {
         &self.run.0
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.client.0
+    }
+
+    pub fn consent_digest(&self) -> Digest {
+        self.consent_digest
+    }
+
+    pub fn issued_at(&self) -> u64 {
+        self.issued_at
     }
 
     pub fn grant_id(&self) -> &str {

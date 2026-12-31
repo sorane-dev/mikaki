@@ -1011,6 +1011,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "js-sys",
+ "mikaki-auth",
  "p256",
  "serde",
  "serde_json",
