@@ -289,3 +289,165 @@ fn framing_rejects_noncanonical_indefinite_and_overflowing_input_without_panics(
     let mut offset = usize::MAX;
     assert!(encoding::value(&[], &mut offset, &[0x77]).is_err());
 }
+
+#[test]
+fn verified_claims_projects_passport_dg1_and_dg11_without_guessing_centuries() {
+    use crate::verified_claims::{
+        Error as VcError, TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1, VerifiedClaimName,
+        VerifiedClaimsRequest, VerifiedIdentitySource,
+    };
+
+    let dg1_only = authorize(report("good"), Some(mrz::claims(DG1).unwrap()), false, NOW).unwrap();
+    let src_dg1 = VerifiedIdentitySource::from_passport(&dg1_only, NOW).unwrap();
+    assert_eq!(
+        src_dg1.available_claims(),
+        vec![
+            VerifiedClaimName::Name,
+            VerifiedClaimName::Gender,
+            VerifiedClaimName::Nationality,
+        ]
+    );
+
+    let req_basic = VerifiedClaimsRequest::parse(
+        &serde_json::to_vec(&json!({
+            "userinfo": {
+                "verified_claims": {
+                    "verification": { "trust_framework": { "value": TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1 } },
+                    "claims": { "name": null, "nationality": null, "gender": null }
+                }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let out = req_basic
+        .project(
+            &src_dg1,
+            &[
+                VerifiedClaimName::Name,
+                VerifiedClaimName::Nationality,
+                VerifiedClaimName::Gender,
+            ],
+            NOW,
+        )
+        .unwrap()
+        .into_userinfo_object("passport-sub");
+    assert_eq!(
+        out["verified_claims"]["claims"],
+        json!({ "name": "ERIKSSON ANNA MARIA", "nationality": "UTO", "gender": "F" })
+    );
+    assert_eq!(
+        out["verified_claims"]["verification"]["evidence"][0]["document_details"]["type"],
+        "passport"
+    );
+    assert_eq!(
+        out["verified_claims"]["verification"]["evidence"][0]["mikaki_assurance"]["checked_data_groups"],
+        json!([1])
+    );
+    assert!(
+        !out.to_string().contains("L898902C"),
+        "must not leak passport document number"
+    );
+
+    // DG1-only must fail closed for birthdate, age predicates, address, and document_expiry_date.
+    for claim in [
+        "birthdate",
+        "age_over_18",
+        "age_over_20",
+        "address",
+        "document_expiry_date",
+    ] {
+        let parsed_claim = VerifiedClaimName::parse(claim).unwrap();
+        let req = VerifiedClaimsRequest::parse(
+            &serde_json::to_vec(&json!({
+                "userinfo": {
+                    "verified_claims": {
+                        "verification": { "trust_framework": null },
+                        "claims": { claim: null }
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            req.project(&src_dg1, &[parsed_claim], NOW),
+            Err(VcError::ClaimUnavailable),
+            "expected ClaimUnavailable for {claim}"
+        );
+    }
+
+    // DG1+DG11 adds full name preference and 4-digit birthdate + age predicates.
+    let mut claims_dg11 = mrz::claims(DG1).unwrap();
+    claims_dg11.full_name_dg11 = Some("ANNA MARIA ERIKSSON".into());
+    claims_dg11.birth_date_full = Some("1969-08-06".into());
+    let report_dg11 = Report {
+        state: State::Consistent,
+        checked_data_groups: vec![1, 11],
+        issuer_trust: "csca_verified",
+        revocation: "good",
+        checked_at: Some(NOW),
+        valid_until: Some(NOW + 60),
+    };
+    let dg11 = authorize(report_dg11, Some(claims_dg11), true, NOW).unwrap();
+    let src_dg11 = VerifiedIdentitySource::from_passport(&dg11, NOW).unwrap();
+    let req_full = VerifiedClaimsRequest::parse(
+        &serde_json::to_vec(&json!({
+            "userinfo": {
+                "verified_claims": {
+                    "verification": { "trust_framework": null },
+                    "claims": { "name": null, "birthdate": null, "age_over_18": null, "age_over_20": null }
+                }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let out_dg11 = req_full
+        .project(
+            &src_dg11,
+            &[
+                VerifiedClaimName::Name,
+                VerifiedClaimName::Birthdate,
+                VerifiedClaimName::AgeOver18,
+                VerifiedClaimName::AgeOver20,
+            ],
+            NOW,
+        )
+        .unwrap()
+        .into_userinfo_object("passport-sub");
+    assert_eq!(
+        out_dg11["verified_claims"]["claims"],
+        json!({
+            "name": "ANNA MARIA ERIKSSON",
+            "birthdate": "1969-08-06",
+            "age_over_18": true,
+            "age_over_20": true,
+        })
+    );
+    assert_eq!(
+        out_dg11["verified_claims"]["verification"]["evidence"][0]["mikaki_assurance"]["checked_data_groups"],
+        json!([1, 11])
+    );
+
+    // Still refuses address and document_expiry_date.
+    for claim in ["address", "document_expiry_date"] {
+        let parsed_claim = VerifiedClaimName::parse(claim).unwrap();
+        let req = VerifiedClaimsRequest::parse(
+            &serde_json::to_vec(&json!({
+                "userinfo": {
+                    "verified_claims": {
+                        "verification": { "trust_framework": null },
+                        "claims": { claim: null }
+                    }
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            req.project(&src_dg11, &[parsed_claim], NOW),
+            Err(VcError::ClaimUnavailable)
+        );
+    }
+}

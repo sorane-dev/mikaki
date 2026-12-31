@@ -18,5 +18,6 @@ pub mod mdoc;
 pub mod op_age;
 pub mod passport;
 pub mod presentation;
+pub mod verified_claims;
 pub mod wallet_authorization;
 pub mod wallet_profile;
