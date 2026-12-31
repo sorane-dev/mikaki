@@ -45,6 +45,12 @@ const b64 = (bytes: Uint8Array) =>
     .replaceAll('=', '');
 const hash = async (value: string) =>
   b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
+function ctEqual(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  const limit = Math.min(a.length, b.length);
+  for (let i = 0; i < limit; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 const escape = (value: unknown) =>
   String(value)
     .replaceAll('&', '&amp;')
@@ -74,19 +80,32 @@ function cookie(request: Request, name: string): string {
   if (matches.length > 1) fail(400, 'duplicate_cookie');
   return matches[0]?.slice(name.length + 1) ?? '';
 }
-function baseHeaders(env: SessionContext): Headers {
-  return new Headers({
+function baseHeaders(env: SessionContext, options?: { styleHashes?: readonly string[] }): Headers {
+  const styleDirective = options?.styleHashes?.length
+    ? ` style-src ${options.styleHashes.map((h) => `'${h}'`).join(' ')};`
+    : '';
+  const headers = new Headers({
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'strict-origin',
     'X-Robots-Tag': env.DEMO_ONLY === 'true' ? 'noindex, nofollow' : 'noindex',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${env.ISSUER}; frame-ancestors 'none'; base-uri 'none'`,
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': `default-src 'none';${styleDirective} form-action 'self' ${env.ISSUER}; frame-ancestors 'none'; base-uri 'none'`,
   });
+  if (env.LOCAL_ONLY !== 'true') {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  }
+  return headers;
 }
-function redirect(env: SessionContext, path: string, setCookie?: string): Response {
+function redirect(env: SessionContext, path: string, setCookie?: string | string[]): Response {
   const headers = baseHeaders(env);
   headers.set('Location', path.startsWith('http') ? path : `${env.RP_ORIGIN}${path}`);
-  if (setCookie) headers.set('Set-Cookie', setCookie);
+  if (Array.isArray(setCookie)) {
+    for (const value of setCookie) headers.append('Set-Cookie', value);
+  } else if (setCookie) {
+    headers.set('Set-Cookie', setCookie);
+  }
   return new Response(null, { status: 303, headers });
 }
 function sameOrigin(request: Request, env: SessionContext): void {
@@ -121,8 +140,10 @@ async function readForm(request: Request, env: SessionContext): Promise<URLSearc
   );
   if ([...form].length > 12 || new Set([...form.keys()]).size !== [...form].length)
     fail(400, 'invalid_form');
-  const csrf = await hash(cookie(request, BROWSER));
-  if (!cookie(request, BROWSER) || form.get('csrf') !== csrf) fail(403, 'invalid_csrf');
+  const browserValue = cookie(request, BROWSER);
+  const csrf = await hash(browserValue);
+  const provided = form.get('csrf') ?? '';
+  if (!browserValue || !ctEqual(provided, csrf)) fail(403, 'invalid_csrf');
   return form;
 }
 async function assertion(env: SessionContext, audience: string): Promise<string> {
@@ -330,38 +351,55 @@ async function callback(
   });
   if (typeof token.id_token !== 'string' || token.id_token.length > 16384)
     fail(401, 'invalid_id_token');
-  const header = decodeProtectedHeader(token.id_token);
+  let header;
+  try {
+    header = decodeProtectedHeader(token.id_token);
+  } catch {
+    fail(401, 'invalid_id_token');
+  }
   if (
     header.alg !== 'ES256' ||
     header.typ !== 'JWT' ||
     !header.kid ||
     header.jku ||
     header.jwk ||
-    header.x5u
+    header.x5u ||
+    header.x5c
   )
     fail(401, 'invalid_id_token');
-  const { payload } = await jwtVerify(
-    token.id_token,
-    createRemoteJWKSet(new URL(`${env.ISSUER}/jwks`)),
-    {
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(token.id_token, issuerKeys(env.ISSUER), {
       issuer: env.ISSUER,
       audience: env.CLIENT_ID,
       algorithms: ['ES256'],
       typ: 'JWT',
       clockTolerance: 60,
       requiredClaims: ['iat', 'exp', 'iss', 'aud', 'sub'],
-    },
-  );
+    }));
+  } catch (error) {
+    if (
+      error instanceof TypeError ||
+      error instanceof errors.JWKSTimeout ||
+      (error instanceof errors.JOSEError && error.constructor === errors.JOSEError)
+    )
+      fail(503, 'issuer_keys_unavailable');
+    fail(401, 'invalid_id_token');
+  }
   if (
     payload.nonce !== transaction.nonce ||
     payload.aud !== env.CLIENT_ID ||
     typeof payload.sub !== 'string' ||
+    !payload.sub ||
     typeof payload.sid !== 'string' ||
+    !payload.sid ||
     typeof payload.auth_time !== 'number' ||
     !Number.isSafeInteger(payload.auth_time) ||
     !payload.iat ||
     !payload.exp ||
+    payload.exp <= payload.iat ||
     payload.exp - payload.iat > 600 ||
+    payload.iat > now() + 60 ||
     payload.auth_time > payload.iat ||
     (payload.azp && payload.azp !== env.CLIENT_ID)
   )
@@ -372,7 +410,14 @@ async function callback(
     valid.lease = Math.min(valid.lease, valid.parent);
     valid.idle = Math.min(valid.idle, valid.parent);
   }
+  const previousSession = cookie(request, SESSION);
+  if (previousSession) {
+    await env.DB.prepare('DELETE FROM rp_session WHERE token_hash=?')
+      .bind(await hash(previousSession))
+      .run();
+  }
   const secret = random();
+  const rotatedBrowser = random();
   const inserted = await env.DB.prepare(
     'INSERT INTO rp_session(token_hash,sid,sub,auth_time,lease_until,parent_expires_at,idle_expires_at,idle_timeout_seconds) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM logout_tombstone WHERE sid=? AND expires_at>?)',
   )
@@ -390,7 +435,11 @@ async function callback(
     )
     .run();
   if (inserted.meta.changes !== 1) fail(401, 'session_revoked');
-  return redirect(env, destination, cookieHeader(SESSION, secret, valid.parent - now()));
+  const sessionAge = Math.max(0, valid.parent - now());
+  return redirect(env, destination, [
+    cookieHeader(SESSION, secret, sessionAge),
+    cookieHeader(BROWSER, rotatedBrowser, Math.max(86400, sessionAge)),
+  ]);
 }
 
 async function readLogoutToken(request: Request): Promise<string> {
@@ -442,7 +491,8 @@ async function verifiedLogoutPayload(token: string, env: SessionContext) {
     !header.kid ||
     header.jku ||
     header.jwk ||
-    header.x5u
+    header.x5u ||
+    header.x5c
   )
     fail(400, 'invalid_logout_token');
   let payload;
@@ -519,7 +569,10 @@ export async function logout(request: Request, env: SessionContext): Promise<Res
     await env.DB.prepare('DELETE FROM rp_session WHERE token_hash=?')
       .bind(await hash(token))
       .run();
-  return redirect(env, '/', cookieHeader(SESSION, '', 0));
+  return redirect(env, '/', [
+    cookieHeader(SESSION, '', 0),
+    cookieHeader(BROWSER, random(), 86400),
+  ]);
 }
 export async function cleanup(env: SessionContext): Promise<void> {
   const expired = now();

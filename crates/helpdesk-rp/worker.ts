@@ -29,7 +29,7 @@ import {
   type Catalog,
   type MessageKey,
 } from './i18n';
-import { demoMessages, demoDocument, formatDemoTime } from './demo';
+import { demoMessages, demoDocument, demoStyleHash, formatDemoTime } from './demo';
 import wasmModule from './pkg/mikaki_helpdesk_rp_bg.wasm';
 import {
   __wbg_set_wasm,
@@ -61,6 +61,9 @@ type Ticket = {
 type Message = { author_sub: string; body: string; created_at: number };
 type Article = { slug: string; title_key: MessageKey; body_key: MessageKey };
 const ARTICLES: Article[] = JSON.parse(articles_json());
+const HELP_STYLE =
+  'body{font:16px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.6}nav a{margin-right:1rem}textarea,input[type=text]{width:100%;box-sizing:border-box;padding:.5rem}textarea{min-height:9rem}article{padding:1rem 0;border-bottom:1px solid #ddd}button{padding:.45rem .8rem}pre{white-space:pre-wrap}';
+const HELP_STYLE_HASH = 'sha384-QCTJHE9t2F+VjpX8iESDHrU02fnVneBKyJVzOMbFRcXTezsVcFho9C0oP7TWKec4';
 function html(
   env: Env,
   strings: Catalog,
@@ -72,28 +75,26 @@ function html(
   const t = (key: MessageKey) => escape(strings.message(key));
   const demo = env.DEMO_ONLY === 'true' ? demoMessages(strings.locale) : null;
   const title = demo ? escape(demo.title) : t('helpTitle');
-  const languageUrl = new URL(path, env.RP_ORIGIN);
+  const safePath = /^\/(?!\/)/.test(path) ? path : '/';
+  const languageUrl = new URL(env.RP_ORIGIN);
   // Keep the current page when switching, without replaying callback parameters or POSTs.
-  if (languageUrl.pathname === '/callback') languageUrl.pathname = '/';
+  languageUrl.pathname = safePath === '/callback' ? '/' : safePath;
   languageUrl.search = '';
   languageUrl.searchParams.set('lang', strings.locale === 'ja' ? 'en' : 'ja');
-  const headers = baseHeaders(env);
+  const headers = baseHeaders(env, {
+    styleHashes: [demo ? demoStyleHash : HELP_STYLE_HASH],
+  });
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Content-Language', strings.locale);
   headers.append('Set-Cookie', cookieHeader(LOCALE_COOKIE, strings.locale, 31536000));
   if (setCookie) headers.append('Set-Cookie', setCookie);
   if (demo)
     return new Response(
-      demoDocument(
-        strings.locale,
-        content,
-        languageUrl.pathname + languageUrl.search,
-        new URL(path, env.RP_ORIGIN).pathname,
-      ),
+      demoDocument(strings.locale, content, languageUrl.pathname + languageUrl.search, safePath),
       { status, headers },
     );
   return new Response(
-    `<!doctype html><html lang="${strings.locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:16px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.6}nav a{margin-right:1rem}textarea,input[type=text]{width:100%;box-sizing:border-box;padding:.5rem}textarea{min-height:9rem}article{padding:1rem 0;border-bottom:1px solid #ddd}button{padding:.45rem .8rem}pre{white-space:pre-wrap}</style><nav><a href="/">${title}</a><a href="/help">${t('helpHeading')}</a><a href="/tickets">${t('helpTickets')}</a><a href="${escape(languageUrl.pathname + languageUrl.search)}" lang="${strings.locale === 'ja' ? 'en' : 'ja'}" aria-label="${t('language')}">${strings.locale === 'ja' ? 'English' : '日本語'}</a></nav><main>${content}</main></html>`,
+    `<!doctype html><html lang="${strings.locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${HELP_STYLE}</style><nav><a href="/">${title}</a><a href="/help">${t('helpHeading')}</a><a href="/tickets">${t('helpTickets')}</a><a href="${escape(languageUrl.pathname + languageUrl.search)}" lang="${strings.locale === 'ja' ? 'en' : 'ja'}" aria-label="${t('language')}">${strings.locale === 'ja' ? 'English' : '日本語'}</a></nav><main>${content}</main></html>`,
     { status, headers },
   );
 }
@@ -328,7 +329,18 @@ async function demoResponse(
   if (request.method === 'GET' && url.pathname === '/health') return await demoHealth(env);
   if (request.method === 'POST' && ['/login', '/session/check'].includes(url.pathname)) {
     if (!env.DEMO_LIMITER) fail(503, 'invalid_configuration');
-    if (!(await env.DEMO_LIMITER.limit({ key: `mikaki-demo:${url.pathname}` })).success) {
+    if (request.headers.get('origin') !== env.RP_ORIGIN) fail(403, 'invalid_origin');
+    if (request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
+      fail(415, 'unsupported_media_type');
+    const requester =
+      request.headers.get('cf-connecting-ip') || cookie(request, BROWSER) || 'unknown';
+    if (
+      !(
+        await env.DEMO_LIMITER.limit({
+          key: `mikaki-demo:${url.pathname}:${await hash(requester)}`,
+        })
+      ).success
+    ) {
       const demo = demoMessages(strings.locale);
       return html(
         env,
@@ -446,7 +458,7 @@ function requestFailure(request: Request, env: Env, strings: Catalog, error: unk
     `<h1>${failure.status === 404 ? t('helpNotFound') : t('helpErrorHeading')}</h1><p>${escape(env.DEMO_ONLY === 'true' && failure.message === 'login_required' ? demoMessages(strings.locale).loginRequired : errorMessage(strings, failure.message))}</p><p><a href="/">${t('helpBackHome')}</a></p>`,
     failure.status,
     undefined,
-    new URL(request.url).pathname,
+    '/',
   );
 }
 

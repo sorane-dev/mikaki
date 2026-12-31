@@ -5,6 +5,7 @@ export type WebMcpTool = {
   inputSchema: Record<string, unknown>;
   annotations?: {
     readOnlyHint?: boolean;
+    destructiveHint?: boolean;
     untrustedContentHint?: boolean;
     consequentialHint?: boolean;
   };
@@ -32,22 +33,37 @@ export async function registerWebMcpTools(
 ): Promise<void> {
   signal.throwIfAborted();
   let running = false;
+  let calls = 0;
+  let consecutiveErrors = 0;
+  let killed = false;
+  const maxCalls = 200;
+  const maxConsecutiveErrors = 10;
   for (const tool of tools) {
     await context.registerTool(
       {
         ...tool,
         execute: async (input, options) => {
+          if (killed) return { ok: false, error: 'budget_exceeded' };
           if (running) return { ok: false, error: 'busy' };
-          const execution = AbortSignal.any([signal, options.signal]);
+          calls += 1;
+          if (calls > maxCalls) {
+            killed = true;
+            return { ok: false, error: 'budget_exceeded' };
+          }
           running = true;
+          let execution: AbortSignal = signal;
           try {
+            execution = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
             execution.throwIfAborted();
             activity(tool.name, 'running');
             const result = await tool.execute(input, { signal: execution });
             execution.throwIfAborted();
+            consecutiveErrors = 0;
             activity(tool.name, 'complete');
             return { ok: true, result };
           } catch (error) {
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= maxConsecutiveErrors) killed = true;
             if (!signal.aborted) activity(tool.name, 'failed');
             return {
               ok: false,

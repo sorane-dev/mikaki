@@ -108,6 +108,7 @@ fn association_response(document: Option<serde_json::Value>) -> worker::Result<w
     match document {
         Some(document) => worker::Response::builder()
             .with_header("Cache-Control", "public, max-age=300")?
+            .with_header("X-Content-Type-Options", "nosniff")?
             .from_json(&document),
         None => worker::Response::error("not found", 404),
     }
@@ -125,12 +126,7 @@ pub fn callback_fallback() -> worker::Result<worker::Response> {
         .fixed(Vec::new()))
 }
 
-#[cfg(target_arch = "wasm32")]
-pub fn callback_help() -> worker::Result<worker::Response> {
-    const PAGE: &str = r#"<!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><title>アプリに戻れませんでした · mikaki</title>
-<style>
+const CALLBACK_HELP_STYLE: &str = r#"
 :root{font-family:system-ui,-apple-system,sans-serif;color-scheme:light dark}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f5f1;color:#173c59}
 main{box-sizing:border-box;width:min(100%,32rem);padding:3rem 1.5rem}
@@ -140,7 +136,24 @@ main{box-sizing:border-box;width:min(100%,32rem);padding:3rem 1.5rem}
 h1{font-size:clamp(1.75rem,6vw,2.25rem);line-height:1.3;letter-spacing:-.04em}
 p,li{line-height:1.7}ol{padding-left:1.4rem}.note{font-size:.9rem;color:#526a7b}
 @media(prefers-color-scheme:dark){body{background:#081b2d;color:#e2f3ff}.card{background:#102d44;border-color:#315872;box-shadow:none}.eyebrow{color:#7ac8e9}.note{color:#b8d9e9}}
-</style></head><body><main><div class="brand"><span class="brand-mark">{{brand_mark}}</span>mikaki</div><div class="card">
+"#;
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn callback_help_csp(style_hash: &str) -> String {
+    format!(
+        "default-src 'none'; style-src 'sha384-{style_hash}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn callback_help() -> worker::Result<worker::Response> {
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha384};
+
+    const PAGE: &str = r#"<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>アプリに戻れませんでした · mikaki</title>
+<style>{{style}}</style></head><body><main><div class="brand"><span class="brand-mark">{{brand_mark}}</span>mikaki</div><div class="card">
 <p class="eyebrow">RETURN TO APP</p><h1>アプリに戻れませんでした</h1>
 <p>この認証はアプリに届いていません。ブラウザを閉じて、mikakiアプリの待機画面で「キャンセルして戻る」を選んでください。</p>
 <ol><li>Androidの設定で「アプリ」→「mikaki」→「デフォルトで開く」を開きます。</li>
@@ -149,29 +162,38 @@ p,li{line-height:1.7}ol{padding-left:1.4rem}.note{font-size:.9rem;color:#526a7b}
 <p class="note">iPhoneでは、アプリを開いて認証をやり直してください。問題が続く場合はアプリのインストールとリンク設定を確認してください。</p>
 <p lang="en" class="note">The sign-in did not reach the app. Cancel the pending sign-in in mikaki, enable its supported links in Android settings, then try again.</p>
 </div></main></body></html>"#;
+    let style_hash = base64::engine::general_purpose::STANDARD
+        .encode(Sha384::digest(CALLBACK_HELP_STYLE.as_bytes()));
     Ok(worker::Response::builder()
         .with_header("Content-Type", "text/html; charset=utf-8")?
         .with_header("Cache-Control", "no-store")?
         .with_header("Referrer-Policy", "no-referrer")?
-        .with_header(
-            "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
-        )?
+        .with_header("Content-Security-Policy", &callback_help_csp(&style_hash))?
         .with_header("X-Content-Type-Options", "nosniff")?
         .fixed(
-            PAGE.replace(
-                "{{brand_mark}}",
-                include_str!("../../../branding/mikaki-mark.svg"),
-            )
-            .into_bytes(),
+            PAGE.replace("{{style}}", CALLBACK_HELP_STYLE)
+                .replace(
+                    "{{brand_mark}}",
+                    include_str!("../../../branding/mikaki-mark.svg"),
+                )
+                .into_bytes(),
         ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        android_credentials_document, android_document, apple_credentials_document, apple_document,
+        CALLBACK_HELP_STYLE, android_credentials_document, android_document,
+        apple_credentials_document, apple_document, callback_help_csp,
     };
+
+    #[test]
+    fn callback_help_csp_uses_sha384_without_unsafe_inline() {
+        assert!(!CALLBACK_HELP_STYLE.is_empty());
+        let csp = callback_help_csp("test-hash");
+        assert!(!csp.contains("unsafe-inline"));
+        assert!(csp.contains("style-src 'sha384-test-hash'"));
+    }
 
     #[test]
     fn credential_associations_include_passkey_rp_validation_and_pin_apps() {

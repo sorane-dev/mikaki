@@ -94,7 +94,7 @@ export function demoDocument(locale: Locale, content: string, languageUrl: strin
   const t = demoMessages(locale);
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(t.title)}</title><style>${demoStyle}</style></head><body><a class="skip-link" href="#main-content">${safe(t.skip)}</a><header class="demo-header"><div class="demo-header-inner"><a class="demo-brand" href="/">mikaki <span>${locale === 'ja' ? '連携デモ' : 'integration demo'}</span></a><nav aria-label="${safe(t.navigation)}"><a href="/"${path === '/' ? ' aria-current="page"' : ''}>${safe(t.overview)}</a><a href="/session"${path === '/session' ? ' aria-current="page"' : ''}>${safe(t.session)}</a></nav><a class="language" href="${safe(languageUrl)}" lang="${locale === 'ja' ? 'en' : 'ja'}">${locale === 'ja' ? 'English' : '日本語'}</a></div></header><main id="main-content" class="demo-main" tabindex="-1">${content}</main><footer class="demo-footer"><span>demo.mikaki.org</span><a href="https://mikaki.org${locale === 'en' ? '/en/' : '/'}">${safe(t.official)}</a></footer></body></html>`;
 }
-const demoStyle = `
+export const demoStyle = `
 :root{font-family:Inter,'Helvetica Neue',Arial,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif;color:#223c32;background:#f6f7f2;color-scheme:light;font-synthesis:none}
 *{box-sizing:border-box}body{margin:0;font-size:17px;line-height:1.8}a{color:#285441;text-underline-offset:.2em;overflow-wrap:anywhere}button{font:inherit;cursor:pointer}button,a{touch-action:manipulation}:focus-visible{outline:3px solid #a34016;outline-offset:4px}main:focus{outline:none}
 .skip-link{position:fixed;top:-100px;left:16px;z-index:10;background:white;border:2px solid #285441;padding:12px 20px}.skip-link:focus{top:12px}
@@ -106,3 +106,5 @@ button,.button{display:inline-flex;justify-content:center;align-items:center;min
 @media(max-width:600px){body{font-size:16px}.demo-header-inner{padding:16px 20px;gap:12px;flex-wrap:wrap}.demo-header nav{order:3;width:100%;margin-left:0}.language{margin-left:auto}.demo-header nav a{flex:1}.demo-main{padding:32px 20px 40px}.task-panel{padding:24px 20px}.session-times{grid-template-columns:1fr;gap:18px}.session-actions{flex-direction:column}.session-actions button{width:100%}.privacy-note{padding:22px}.demo-footer{margin:0 20px;padding:20px 0;flex-wrap:wrap}.task-panel>form button{width:100%}}
 @media(forced-colors:active){button,.button,.task-panel,.privacy-note{border:1px solid ButtonText}:focus-visible{outline-color:Highlight}}
 `;
+export const demoStyleHash =
+  'sha384-rWyY3CZ1Rdtd4QWpQYKI0b1VG8g0Zj/q1a7GYSauxsJFqLFkN9B/Qkno8xnFCxEo';

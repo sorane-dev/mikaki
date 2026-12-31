@@ -1,14 +1,24 @@
 // Key-directory validation for the future owner-approved UserInfo envelope flow.
 // Call only before producing a recipient envelope; owner-only Vault use is independent.
-export type UserInfoRecipient = {
-  service_id: 'userinfo';
-  algorithm: 'ML-KEM-768';
-  envelope_suite: 'ML-KEM-768-HKDF-SHA256-AES-256-GCM-draft04-v1';
-  key_id: string;
-  public_key: string;
-  generation: number;
-  revision: number;
-};
+export type UserInfoRecipient =
+  | {
+      service_id: 'userinfo';
+      algorithm: 'ML-KEM-768';
+      envelope_suite: 'ML-KEM-768-HKDF-SHA256-AES-256-GCM-draft04-v1';
+      key_id: string;
+      public_key: string;
+      generation: number;
+      revision: number;
+    }
+  | {
+      service_id: 'userinfo';
+      algorithm: 'X-Wing';
+      envelope_suite: 'X-Wing-HKDF-SHA384-AES-256-GCM-v2';
+      key_id: string;
+      public_key: string;
+      generation: number;
+      revision: number;
+    };
 
 type Checkpoint = { generation: number; key_id: string; revision: number };
 
@@ -41,7 +51,7 @@ function checkpoint(value: string | null): Checkpoint | null {
     typeof item.generation !== 'number' ||
     item.generation < 1 ||
     typeof item.key_id !== 'string' ||
-    !/^[A-Za-z0-9_-]{43}$/.test(item.key_id) ||
+    !/^[A-Za-z0-9_-]{43}$|^[A-Za-z0-9_-]{64}$/.test(item.key_id) ||
     !Number.isSafeInteger(item.revision) ||
     typeof item.revision !== 'number' ||
     item.revision < 1
@@ -56,12 +66,15 @@ export async function validateUserInfoRecipient(value: unknown): Promise<UserInf
     throw new Error('invalid recipient directory');
   }
   const item = value as Partial<UserInfoRecipient>;
+  const isV1 =
+    item.algorithm === 'ML-KEM-768' &&
+    item.envelope_suite === 'ML-KEM-768-HKDF-SHA256-AES-256-GCM-draft04-v1';
+  const isV2 =
+    item.algorithm === 'X-Wing' && item.envelope_suite === 'X-Wing-HKDF-SHA384-AES-256-GCM-v2';
   if (
     item.service_id !== 'userinfo' ||
-    item.algorithm !== 'ML-KEM-768' ||
-    item.envelope_suite !== 'ML-KEM-768-HKDF-SHA256-AES-256-GCM-draft04-v1' ||
+    (!isV1 && !isV2) ||
     typeof item.key_id !== 'string' ||
-    !/^[A-Za-z0-9_-]{43}$/.test(item.key_id) ||
     typeof item.public_key !== 'string' ||
     !Number.isSafeInteger(item.generation) ||
     typeof item.generation !== 'number' ||
@@ -73,9 +86,17 @@ export async function validateUserInfoRecipient(value: unknown): Promise<UserInf
     throw new Error('invalid recipient directory');
   }
   const publicKey = canonicalBase64Url(item.public_key);
-  if (publicKey.length !== 1184) throw new Error('invalid recipient key length');
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', publicKey));
-  if (base64Url(digest) !== item.key_id) throw new Error('recipient key ID mismatch');
+  if (isV2) {
+    if (!/^[A-Za-z0-9_-]{64}$/.test(item.key_id)) throw new Error('invalid recipient key ID');
+    if (publicKey.length !== 1216) throw new Error('invalid recipient key length');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', publicKey));
+    if (base64Url(digest) !== item.key_id) throw new Error('recipient key ID mismatch');
+  } else {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(item.key_id)) throw new Error('invalid recipient key ID');
+    if (publicKey.length !== 1184) throw new Error('invalid recipient key length');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', publicKey));
+    if (base64Url(digest) !== item.key_id) throw new Error('recipient key ID mismatch');
+  }
   return item as UserInfoRecipient;
 }
 

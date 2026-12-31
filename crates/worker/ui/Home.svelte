@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import * as m from './paraglide/messages.js';
   import { switchLocale } from './locale.js';
   import WovenGate from './WovenGate.svelte';
@@ -7,16 +8,21 @@
   let { locale }: { locale: 'ja' | 'en' } = $props();
   const page = new URL(location.href);
   const profile = weaveProfile(page.origin);
+  let shell: HTMLDivElement;
+  let originItem: HTMLDivElement;
+  onMount(() => {
+    shell.style.setProperty('--page-hue', String(profile.hue));
+    shell.style.setProperty('--rp-hue', String(profile.hue));
+    originItem.style.setProperty('--grain-step', `${profile.spacing / 2}px`);
+    originItem.style.setProperty('--grain-angle', `${profile.grainAngle}deg`);
+  });
 </script>
 
-<div class="auth-shell home-shell" style={`--page-hue:${profile.hue};--rp-hue:${profile.hue}`}>
+<div class="auth-shell home-shell" bind:this={shell}>
   <div class="shade" aria-hidden="true"></div>
   <div class="plate home-plate">
     <div class="item home-name">mikaki</div>
-    <div
-      class="item origin"
-      style={`--grain-step:${profile.spacing / 2}px;--grain-angle:${profile.grainAngle}deg`}
-    >
+    <div class="item origin" bind:this={originItem}>
       <span>{m.authOriginLabel()}</span><strong>{page.host}</strong>
     </div>
   </div>
