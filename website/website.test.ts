@@ -45,11 +45,18 @@ test('generated website CSP avoids the deployed root detach bug and stays page-s
   assert.deepEqual(
     rules
       .slice(1)
-      .filter((rule) => rule.path !== '/fonts/*.woff2')
+      .filter((rule) => rule.path !== '/fonts/*.woff2' && rule.path !== '/.well-known/security.txt')
       .map((rule) => rule.path),
     paths.filter((path) => path !== '/'),
   );
   assert.ok(rules.length <= 100);
+  assert.ok(
+    rules.some(
+      (rule) =>
+        rule.path === '/.well-known/security.txt' &&
+        rule.lines.includes('Content-Type: text/plain; charset=utf-8'),
+    ),
+  );
   assert.ok(
     rules.some(
       (rule) =>
@@ -526,26 +533,49 @@ test('public websites keep app callbacks code-free and render the woven material
     // A 320-CSS-pixel viewport exercises the reflow width at 400% zoom on 1280px.
     // Apply WCAG text-spacing overrides and keep horizontal scrolling within code/tables.
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.route('https://mikaki.org/style.css', async (route) => {
-      const response = await site.fetch(route.request().url());
-      const headers = Object.fromEntries(response.headers);
-      delete headers['content-length'];
-      await route.fulfill({
-        status: response.status,
-        headers,
-        body:
-          (await response.text()) +
-          '\n* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }',
-      });
-    });
-    for (const path of [
+    const reflowPaths = new Set([
       '/',
       '/en/',
       '/api',
       '/en/specifications',
       '/getting-started',
       '/contact',
-    ]) {
+    ]);
+    const origCssRes = await site.fetch('https://mikaki.org/style.css');
+    const origCss = await origCssRes.text();
+    const origSri = 'sha384-' + createHash('sha384').update(origCss).digest('base64');
+    const patchedCss =
+      origCss +
+      '\n* { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; } p { margin-bottom: 2em !important; }';
+    const patchedSri = 'sha384-' + createHash('sha384').update(patchedCss).digest('base64');
+    const cssRouteHandler = async (route: Parameters<Parameters<typeof page.route>[1]>[0]) => {
+      const headers = Object.fromEntries(origCssRes.headers);
+      delete headers['content-length'];
+      await route.fulfill({
+        status: origCssRes.status,
+        headers,
+        body: patchedCss,
+      });
+    };
+    const htmlRouteHandler = async (route: Parameters<Parameters<typeof page.route>[1]>[0]) => {
+      const url = new URL(route.request().url());
+      if (!reflowPaths.has(url.pathname)) {
+        await route.continue();
+        return;
+      }
+      const response = await site.fetch(route.request().url());
+      const headers = Object.fromEntries(response.headers);
+      delete headers['content-length'];
+      const html = (await response.text()).replaceAll(origSri, patchedSri);
+      await route.fulfill({
+        status: response.status,
+        headers,
+        body: html,
+      });
+    };
+    await page.route('https://mikaki.org/**', htmlRouteHandler);
+    await page.route('https://mikaki.org/style.css', cssRouteHandler);
+    for (const path of reflowPaths) {
       await page.goto(`https://mikaki.org${path}`);
 
       assert.ok(
@@ -555,7 +585,8 @@ test('public websites keep app callbacks code-free and render the woven material
       assert.ok(await page.locator('h1').isVisible());
       assert.equal(await page.locator('.primary-nav a').count(), 4);
     }
-    await page.unroute('https://mikaki.org/style.css');
+    await page.unroute('https://mikaki.org/style.css', cssRouteHandler);
+    await page.unroute('https://mikaki.org/**', htmlRouteHandler);
     await page.goto('https://mikaki.org/api');
     const table = page.locator('.table-scroll').first();
     await table.focus();
