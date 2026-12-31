@@ -22,5 +22,6 @@ ADRs record accepted choices and their rationale. They do not certify that a fea
 | [0017](0017-work-administration-policy.md) | Keep checkpoint storage and capabilities separate; make human/control-plane operator separation an optional deployment policy with explicit guarantee limits. |
 | [0018](0018-idp-focused-slimming.md) | Focus Mikaki on its Passkey/OIDC OP, OID4VCI/HAIP issuer, and zero-knowledge UserInfo core; retire `apps/mikaki-client` first, followed by MLS Chat and generic Vault application layers. |
 | [0019](0019-bounded-delegation-core.md) | Retain standard-protocol bounded delegation (RAR, Token Exchange, DPoP, AuthZEN-shaped consent/grant enforcement) as Mikaki's fourth IdP pillar and retire repository-work orchestration in Git history (ADR 0018 Step 4). |
+| [0020](0020-verified-identity-idp-profile.md) | Prioritize a Verified-Identity-First IdP vertical slice: `sorane-dev/send` HTTPS JSON NFC intake (`link_only` mode; Passport `DG1`+optional `DG11`, My Number input-support AP, Driving License IC) and Web RP OID4IDA `verified_claims` UserInfo output, keeping Bounded Delegation dormant until a concrete AI use case is chosen. |
 
 There is no ADR 0010 in the repository. The numbering is not renumbered to hide that gap.
