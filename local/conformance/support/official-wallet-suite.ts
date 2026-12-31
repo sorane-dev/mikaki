@@ -20,11 +20,14 @@ const modules = [
 // require real Wallet error-screen evidence and are not official passes.
 const rejectionModules = [
   'oid4vp-1final-wallet-negative-test-invalid-request-object-signature',
+  'oid4vp-1final-wallet-negative-test-invalid-request-object-typ',
+  'oid4vp-1final-wallet-negative-test-missing-request-object-typ',
   'oid4vp-1final-wallet-negative-test-mismatched-client-id',
   'oid4vp-1final-wallet-negative-test-missing-nonce',
   'oid4vp-1final-wallet-negative-test-redirect-uri-with-direct-post',
   'oid4vp-1final-wallet-negative-test-unknown-transaction-data-type',
   'oid4vp-1final-wallet-negative-test-required-non-matching-credential',
+  'oid4vp-1final-wallet-negative-test-claim-not-in-credential',
 ];
 const errorModules = new Map([
   ['oid4vp-1final-wallet-negative-test-required-non-matching-credential', 'access_denied'],
@@ -34,6 +37,8 @@ const errorModules = new Map([
 ]);
 const silentRejectionModules = new Set([
   'oid4vp-1final-wallet-negative-test-invalid-request-object-signature',
+  'oid4vp-1final-wallet-negative-test-invalid-request-object-typ',
+  'oid4vp-1final-wallet-negative-test-missing-request-object-typ',
   'oid4vp-1final-wallet-negative-test-mismatched-client-id',
 ]);
 const origin = 'https://suite-frontend:8443';

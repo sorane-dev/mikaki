@@ -47,9 +47,12 @@ result, or proof that later main-branch PRs below are deployed in production.
   `020dced4`) are merged on `main`. Worker `/par` + `/userinfo` wiring behind a
   default-disabled flag is tracked separately and Discovery remains unadvertised.
 - **Two-tier conformance CI:**
-  OIDC conformance workflow and baseline gate (`#413`, `#414`) and HAIP
-  Issuer/Wallet conformance workflow and baseline gate (`#415`, `964fa131`) are
-  active on `main`.
+  OIDC conformance workflow and baseline gate (`#413`, `#414`, upgraded to
+  `release-v5.3.7` in `#421` — 102 modules across 5 plans) and HAIP
+  Issuer/Wallet conformance workflow (`#415`, `#417`, `#421` — 61×2 Issuer
+  modules, 16×2 Wallet runs, and pinned `eudi-dev@7129ed52` interop) are active
+  on `main`, with FIDO2 conformance adapter regressions in `ci.yml`. See
+  [certification readiness & CI matrix](conformance-certification-readiness.md).
 
 The [2026-10-05 cutover record](production-reset-2026-10-05.md) remains the
 record of the fresh Owner Vault baseline, old-data deletion and retired
@@ -58,14 +61,14 @@ resetting the existing Owner account, Passkey or Vault keys.
 
 | Capability | Current evidence | Remaining acceptance or activation |
 | --- | --- | --- |
-| Passkeys, OIDC and Docs RP | Product login/client/session/logout code and bilingual Docs are deployed (`d549fa30`). Two-tier OIDC conformance CI (`#413`, `#414`) is active on `main`. | Fresh owner-device Docs callback/UserInfo and logout E2E, browser automatic-Passkey/cancellation behavior: #4/#5/#6. |
+| Passkeys, OIDC and Docs RP | Product login/client/session/logout code and bilingual Docs are deployed (`d549fa30`). Two-tier OIDC conformance CI (`#413`, `#414`, `#421` — `release-v5.3.7`, 102 modules) is active on `main`. | Fresh owner-device Docs callback/UserInfo and logout E2E, browser automatic-Passkey/cancellation behavior: #4/#5/#6. |
 | Logout delivery | Durable outbox and Queue delivery are deployed. After PR #173, the three retained production events all reached delivered/HTTP 200. | Mixed/sustained load, fanout, latency, capacity and owner E2E remain under #106/#109/#6; delivery of three events is not capacity qualification. |
 | Owner Vault and key access | Encrypted names/notes/thread archives, local SQLite search, display/session locks, retention/GC and additional-Passkey wrappers are in deployed source. | Intended-device PRF and reopening under #112; all-wrapper-loss recovery and staged key-generation rotation under #114. Account recovery alone cannot decrypt the Vault. |
 | Selected sharing and AI proposals | Separate name UserInfo approvals, selected name/OwnerNote Agent grants, proposal capability/review and exact approved saves are in source. Synthetic v2 name/note local Codex reads are qualified. | Production sharing policy and hosted Agent remain disabled. Real-owner use, persistent-client revocation and conversation excerpts remain under #113. |
 | Bounded delegation (`#352`) | Portable core (`#403`), RFC 8693 / `at+jwt` / DPoP RS (`#404`), bridge, Reference OP/RS/RP E2E, and [consent model](delegation-consent-model.md) (`#410`) are merged on `main` (**locally verified, not deployed**). | Held dormant per [ADR 0020](adr/0020-verified-identity-idp-profile.md) until a concrete AI agent and resource server use case is chosen. |
 | Repository-work orchestration | **Retired on `main`** via Phase 4b-1 (`#406`) and Phase 4b-2 (`#411`). Historical schema/checkpoint retained read-only for Phase 4c. | `#199`–`#202` superseded under [ADR 0019](adr/0019-bounded-delegation-core.md). Decommission `work_*` D1 tables and `WorkCheckpointService` via a separate reviewed Phase 4c rollout. |
-| Verified identity & Identity Wallet | Passport `DG11` + `link_only` (`#412`), portable OID4IDA `verified_claims` core ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`), and two-tier HAIP conformance CI (`#415`) are on `main` (**locally verified**). Recorded deployment baseline still uses [operator-confirmed card test issuance](identity-test-deployment.md#operator-confirmed-card-test-activation--2026-10-15). | Connect `sorane-dev/send` HTTPS JSON intake and qualify Web RP `verified_claims` (ADR 0020 Stages 2–3) before advertising in Discovery. Physical cards/devices #117, external wallets #118, suite/review/certification #119 and ISO transports #120 remain open. |
-| Portable WebAuthn | Recorded native/Wasm FIDO2 Server Conformance Tools 1.9.2 run passed 167 cases with MDS 3.0 compatibility. | Formal certification, MDS 3.1.1 and intended-device coverage remain separate. See [certification readiness](webauthn-certification-readiness.md). |
+| Verified identity & Identity Wallet | Passport `DG11` + `link_only` (`#412`), portable OID4IDA `verified_claims` core ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`), `link_only` `verified_claims` UserInfo wiring (`#420`), and two-tier HAIP conformance CI (`#415`, `#417`, `#421` — `release-v5.3.7`, 61×2 Issuer, 16×2 Wallet, `eudi-dev@7129ed52`) are on `main` (**locally verified**). Recorded deployment baseline still uses [operator-confirmed card test issuance](identity-test-deployment.md#operator-confirmed-card-test-activation--2026-10-15). | Connect `sorane-dev/send` HTTPS JSON intake and qualify Web RP `verified_claims` (ADR 0020 Stages 2–3) before advertising in Discovery. Physical cards/devices #117, external wallets #118, suite/review/certification #119 and ISO transports #120 remain open. |
+| Portable WebAuthn | Recorded native/Wasm FIDO2 Server Conformance Tools 1.9.2 run passed 167 cases with MDS 3.0 compatibility; adapter HTTP/MDS regressions run in CI (`#417`). | Formal certification, MDS 3.1.1 and intended-device coverage remain separate. See [certification readiness](webauthn-certification-readiness.md). |
 | Capacity and storage | Ingress/retention, bounded GC and service ownership are deployed; selected local RP/Agent/UserInfo measurements exist. | Representative mixed/sustained remote load, cost and alerts #106; storage contracts #107; measured adoption decisions for DO #108, audit delivery #110 and PostgreSQL #111. |
 | Build and release | Required native, Worker/browser, Android, dependency, authority, OIDC, and HAIP lanes run in CI. | Production backup/restore, recovery fencing, monitoring and device/standards acceptance remain independent. Native coverage is not whole-product coverage. |
 | Other profiles | Local FAPI/DPoP, recipient HPKE/ML-KEM and Helpdesk fixtures retain their scoped evidence. | No full FAPI certification, productive PQC sharing or production Helpdesk registration is claimed. |

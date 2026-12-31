@@ -537,7 +537,17 @@ try {
       });
       assert.equal(rejection.status, 400);
       assert.equal(rejection.headers.get('location'), null);
-      const captured = await captureErrorScreenshot(url, `${format}-direct-without-par-error.jpg`);
+      assert.match(rejection.headers.get('content-type') ?? '', /^text\/html/);
+      assert.equal(rejection.headers.get('cache-control'), 'no-store');
+      assert.equal(rejection.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(rejection.headers.get('content-security-policy') ?? '', /default-src 'none'/);
+      const html = await rejection.text();
+      assert.ok(html.includes('Invalid authorization request'));
+      const captured = await captureErrorScreenshot(
+        url,
+        `${format}-direct-without-par-error.jpg`,
+        'Invalid authorization request',
+      );
       browserReviews.set(format, {
         ...captured,
         uploaded: false,

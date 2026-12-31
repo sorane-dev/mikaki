@@ -11,7 +11,7 @@ The [README](../README.md) is the entry point. This index routes readers to the 
 | Exercise a concrete RP locally | [Help and helpdesk RP](../crates/helpdesk-rp/README.md) |
 | Enroll an account | [Account enrollment](account-enrollment.md) |
 | Operate the Worker | [Cloudflare deployment](cloudflare-deployment.md) and [runtime configuration](runtime-configuration.md) |
-| Review conformance evidence | [WebAuthn](../local/conformance/README.md) and [OIDC](oidc-core-conformance.md) |
+| Review conformance evidence | [WebAuthn](../local/conformance/README.md), [OIDC](oidc-core-conformance.md), and [certification readiness & CI matrix](conformance-certification-readiness.md) |
 | Review build evidence | [Supply chain](supply-chain.md) and [metrics](../metrics/README.md) |
 | Prepare release or recovery | [Release inventory, migration rehearsal and recovery gates](release-and-recovery.md) |
 | Review the completed Owner Vault reset | [2026-10-05 deployment, storage and cleanup evidence](production-reset-2026-10-05.md) |
