@@ -226,4 +226,29 @@ impl WorkerTokenSigner {
         let signature = self.sign(input.as_bytes()).await?;
         input.finish(&signature).map_err(|_| unavailable())
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn sign_verified_claims_userinfo(
+        &self,
+        issuer: &str,
+        subject: &str,
+        audience: &str,
+        issued_at: u64,
+        expires_at: u64,
+        verified_claims: &serde_json::Value,
+    ) -> worker::Result<String> {
+        let input = mikaki_oidc::UserInfoSigningInput::new_verified_claims(
+            self.algorithm(),
+            self.kid(),
+            issuer,
+            subject,
+            audience,
+            issued_at,
+            expires_at,
+            verified_claims,
+        )
+        .map_err(|_| unavailable())?;
+        let signature = self.sign(input.as_bytes()).await?;
+        input.finish(&signature).map_err(|_| unavailable())
+    }
 }
