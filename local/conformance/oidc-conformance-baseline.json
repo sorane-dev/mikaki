@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "suite": {
-    "expectedVersion": "5.3.1",
-    "image": "registry.gitlab.com/openid/conformance-suite@sha256:69495f453a920c262f66e5e72abd12501c33e05ce88051cddf300c00621a4d70"
+    "expectedVersion": "5.3.7",
+    "image": "registry.gitlab.com/openid/conformance-suite@sha256:3cd41969bc11b874619c7750988c4ace7ec9d8b9dc985c2533a63aeaf62dd713"
   },
   "plans": {
     "config": {
@@ -227,7 +227,7 @@
         "authorization_request_type": "simple",
         "openid": "openid_connect"
       },
-      "expectedTotalModules": 56,
+      "expectedTotalModules": 53,
       "defaultExpectedResult": "PASSED",
       "expectedModules": [
         "fapi2-security-profile-final-discovery-end-point-verification",
@@ -260,6 +260,7 @@
         "fapi2-security-profile-final-ensure-response-type-token-fails",
         "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
         "fapi2-security-profile-final-ensure-holder-of-key-required",
+        "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint",
         "fapi2-security-profile-final-ensure-authorization-code-is-bound-to-client",
         "fapi2-security-profile-final-attempt-reuse-authorization-code-after-one-second",
         "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code",
@@ -268,13 +269,12 @@
         "fapi2-security-profile-final-ensure-client-assertion-with-exp-is-5-minutes-in-past-fails",
         "fapi2-security-profile-final-ensure-client-assertion-with-wrong-aud-fails",
         "fapi2-security-profile-final-ensure-client-assertion-with-no-sub-fails",
+        "fapi2-security-profile-final-ensure-invalid-client-assertions-fail",
         "fapi2-security-profile-final-dpop-negative-tests",
         "fapi2-security-profile-final-refresh-token",
         "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds",
         "fapi2-security-profile-final-par-attempt-reuse-request_uri",
         "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri",
-        "fapi2-security-profile-final-par-ensure-jwt-client-assertions-nbf-8-seconds-in-the-future-is-accepted",
-        "fapi2-security-profile-final-par-ensure-jwt-client-assertions-nbf-over-60-seconds-in-the-future-fails",
         "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client",
         "fapi2-security-profile-final-par-authorization-request-containing-request_uri-form-param",
         "fapi2-security-profile-final-par-attempt-invalid-http-method",
@@ -282,10 +282,7 @@
         "fapi2-security-profile-final-ensure-pkce-code-verifier-required",
         "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
         "fapi2-security-profile-final-par-plain-pkce-rejected",
-        "fapi2-security-profile-final-par-without-duplicate-parameters",
-        "fapi2-security-profile-final-par-test-array-as-audience-fails",
-        "fapi2-security-profile-final-par-test-par-endpoint-url-as-audience-fails",
-        "fapi2-security-profile-final-par-test-token-endpoint-url-as-audience-fails"
+        "fapi2-security-profile-final-par-without-duplicate-parameters"
       ],
       "expectedNonPassModules": {
         "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails": {
@@ -311,6 +308,10 @@
         "fapi2-security-profile-final-ensure-signed-client-assertion-with-RS256-fails": {
           "result": "SKIPPED",
           "reason": "ES256-only client key registration; suite allows skipping the RSA RS256 negative test."
+        },
+        "fapi2-security-profile-final-ensure-holder-of-key-required-at-non-alias-token-endpoint": {
+          "result": "SKIPPED",
+          "reason": "Discovery does not publish a separate mtls_endpoint_aliases.token_endpoint and this FAPI2 profile uses DPoP with private_key_jwt."
         },
         "fapi2-security-profile-final-refresh-token": {
           "result": "SKIPPED",

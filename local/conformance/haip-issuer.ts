@@ -14,16 +14,23 @@ import {
   selectOfficialHaipModules,
 } from './haip-issuer-selection.ts';
 import { identityFixture } from './support/identity-fixture.ts';
-import { credentialPki } from './support/credential-pki.ts';
+import { credentialPki, startDisposableCrlServer } from './support/credential-pki.ts';
 
-const sourceRevision = '440eec8bac7b12b7389d7ca9cbc459b53507a443';
+const sourceRevision = '5390a9158ef7b34a3e623e705e2101d11bd43d9c';
 const suiteImage =
-  'registry.gitlab.com/openid/conformance-suite@sha256:69495f453a920c262f66e5e72abd12501c33e05ce88051cddf300c00621a4d70';
+  'registry.gitlab.com/openid/conformance-suite@sha256:3cd41969bc11b874619c7750988c4ace7ec9d8b9dc985c2533a63aeaf62dd713';
 const planName = 'oid4vci-1_0-issuer-haip-test-plan';
 const crossClientParModule =
   'fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client';
+const directWithoutParModule =
+  'fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails';
+const userRejectsModule = 'fapi2-security-profile-final-user-rejects-authentication';
+const reusedRequestUriPriorModule =
+  'fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds';
 const selection = parseHaipIssuerSelection(process.argv.slice(2));
-const authorizationLifecycle = selection.legacyFlags.includes('--authorization-lifecycle');
+const fullPlan = selection.legacyFlags.includes('--full-plan');
+const authorizationLifecycle =
+  fullPlan || selection.legacyFlags.includes('--authorization-lifecycle');
 const positive = authorizationLifecycle || selection.legacyFlags.includes('--positive');
 const encrypted = positive || selection.legacyFlags.includes('--encrypted');
 const keyAttestation = encrypted || selection.legacyFlags.includes('--key-attestation');
@@ -142,6 +149,14 @@ async function api(
     req.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }
+async function reportBrowserVisit(runId: string, visitedUrl: string): Promise<void> {
+  assert.match(runId, /^[A-Za-z0-9_-]{1,100}$/);
+  await api(
+    `/api/runner/browser/${runId}/visit?url=${encodeURIComponent(visitedUrl)}`,
+    undefined,
+    'POST',
+  );
+}
 const buildEvidence = {
   gitRevision: (await promisify(execFile)('git', ['rev-parse', 'HEAD'])).stdout.trim(),
   dirty: !!(await promisify(execFile)('git', ['status', '--porcelain'])).stdout.trim(),
@@ -153,28 +168,30 @@ const buildEvidence = {
     .digest('hex'),
 };
 const suite = await api('/api/server');
-assert.equal(suite.tag, 'release-v5.3.1');
+assert.equal(suite.tag, 'release-v5.3.7');
 assert.equal(suite.revision, sourceRevision.slice(0, 7));
 const available = await api('/api/plan/available');
 const definition = available.find((p: any) => p.planName === planName);
 assert.ok(definition, 'Official HAIP Issuer plan is required');
 const selectedModules = selection.moduleNames.length
   ? selectOfficialHaipModules(definition.modules, selection.moduleNames)
-  : definition.modules.filter(
-      (module: any) =>
-        ['oid4vci-1_0-issuer-metadata-test', 'oid4vci-1_0-issuer-happy-flow'].includes(
-          module.testModule,
-        ) ||
-        (positive &&
-          [
-            'oid4vci-1_0-issuer-happy-flow-additional-requests',
-            'oid4vci-1_0-issuer-happy-flow-multiple-clients',
-          ].includes(module.testModule)) ||
-        (negative &&
-          module.testModule.startsWith('oid4vci-1_0-issuer-fail-') &&
-          !Object.hasOwn(deferredModules, module.testModule)) ||
-        (fapi && selectedFapiModules.has(module.testModule)),
-    );
+  : fullPlan
+    ? [...definition.modules]
+    : definition.modules.filter(
+        (module: any) =>
+          ['oid4vci-1_0-issuer-metadata-test', 'oid4vci-1_0-issuer-happy-flow'].includes(
+            module.testModule,
+          ) ||
+          (positive &&
+            [
+              'oid4vci-1_0-issuer-happy-flow-additional-requests',
+              'oid4vci-1_0-issuer-happy-flow-multiple-clients',
+            ].includes(module.testModule)) ||
+          (negative &&
+            module.testModule.startsWith('oid4vci-1_0-issuer-fail-') &&
+            !Object.hasOwn(deferredModules, module.testModule)) ||
+          (fapi && selectedFapiModules.has(module.testModule)),
+      );
 assert.ok(selectedModules.length > 0, 'At least one official HAIP issuer module must be selected');
 const selectedFormats = resolveOfficialHaipFormats(selection.formats);
 await writeFile(new URL('plan-definition.json', directory), JSON.stringify(definition, null, 2), {
@@ -334,7 +351,16 @@ config.vars.IDENTITY_WALLET_CLIENTS = JSON.stringify(
     attesters: ['https://disposable-attester.example'],
   })),
 );
-const credentialTrust = await credentialPki(new URL('credential-pki/', directory), signing);
+const crlServer = await startDisposableCrlServer();
+const credentialTrust = await credentialPki(
+  new URL('credential-pki/', directory),
+  signing,
+  undefined,
+  {
+    mdocCrlUri: crlServer.url,
+  },
+);
+crlServer.setCrl(credentialTrust.mdocCrlDer);
 config.vars.IDENTITY_CREDENTIAL_CERTIFICATES = JSON.stringify(credentialTrust.certificates);
 const keyAttesterKey = await generateKeyPair('ES256', { extractable: true });
 const keyAttesterJwk = {
@@ -374,7 +400,7 @@ const runs: {
   module: string;
   status: string;
   result: string | null;
-  failures: { condition: string; message: string }[];
+  failures: { condition: string; severity?: string; message: string }[];
   halted: string | null;
   variant: Record<string, string>;
   moduleVariant: Record<string, string>;
@@ -402,10 +428,61 @@ try {
   ]);
   const holder = await generateKeyPair('ES256', { extractable: true });
   const documents: Record<string, string> = {};
-  const crossClientReviews = new Map<
+  const browserReviews = new Map<
     string,
-    { jpeg: Buffer; screenshotSha256: string; uploaded: boolean }
+    {
+      jpeg: Buffer;
+      screenshotSha256: string;
+      uploaded: boolean;
+      expectedSrc: string;
+      description: string;
+      d1Unchanged: boolean;
+    }
   >();
+  async function captureErrorScreenshot(
+    url: URL,
+    filename: string,
+    expectedHeading?: string,
+  ): Promise<{ jpeg: Buffer; screenshotSha256: string }> {
+    const { chromium } = await import('@playwright/test');
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--host-resolver-rules=MAP host.docker.internal 127.0.0.1', '--no-proxy-server'],
+    });
+    try {
+      const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        locale: 'en-US',
+        viewport: { width: 1000, height: 600 },
+      });
+      await context.route('**/*', async (route) => {
+        const target = new URL(route.request().url());
+        if (
+          route.request().method() === 'GET' &&
+          (target.href === url.href ||
+            (target.origin === origin && target.pathname === '/favicon.svg' && !target.search))
+        )
+          await route.continue();
+        else await route.abort();
+      });
+      const screen = await context.newPage();
+      const response = await screen.goto(url.href, { waitUntil: 'networkidle', timeout: 20000 });
+      assert.equal(response?.status(), 400);
+      assert.equal(screen.url(), url.href);
+      if (expectedHeading) {
+        assert.equal(await screen.locator('h1').textContent(), expectedHeading);
+      }
+      const jpeg = await screen.screenshot({ type: 'jpeg', quality: 80, fullPage: true });
+      assert.ok(jpeg.byteLength > 0 && jpeg.byteLength <= 500 * 1024);
+      await writeFile(new URL(filename, directory), jpeg, { mode: 0o600 });
+      return {
+        jpeg,
+        screenshotSha256: createHash('sha256').update(jpeg).digest('hex'),
+      };
+    } finally {
+      await browser.close();
+    }
+  }
   async function parState() {
     return {
       par: (await DB.prepare('SELECT * FROM identity_wallet_par ORDER BY request_hash').all())
@@ -441,11 +518,37 @@ try {
     assert.equal(approved.status, 200, 'Synthetic owner must explicitly approve account linkage');
     documents[format] = tx.transaction_id;
   }
-  async function approveAuthorization(destination: string, format: string, module: string) {
+  async function approveAuthorization(
+    destination: string,
+    format: string,
+    module: string,
+    options?: { leaveUnapproved?: boolean },
+  ) {
     const url = new URL(destination);
     assert.equal(url.origin + url.pathname, `${issuer}/authorize`);
-    assert.ok(url.searchParams.has('client_id') && url.searchParams.has('request_uri'));
+    assert.ok(url.searchParams.has('client_id'));
     assert.ok(['haip-wallet-1', 'haip-wallet-2'].includes(url.searchParams.get('client_id')!));
+    if (module === directWithoutParModule) {
+      assert.ok(!url.searchParams.has('request_uri'));
+      const before = await parState();
+      const rejection = await worker.fetch(url, {
+        headers: { ...ownerHeaders, 'Accept-Language': 'en' },
+        redirect: 'manual',
+      });
+      assert.equal(rejection.status, 400);
+      assert.equal(rejection.headers.get('location'), null);
+      const captured = await captureErrorScreenshot(url, `${format}-direct-without-par-error.jpg`);
+      browserReviews.set(format, {
+        ...captured,
+        uploaded: false,
+        expectedSrc: 'ExpectAuthorizationRequestWithoutRequestObjectErrorPage',
+        description: 'Actual direct authorization without PAR error page',
+        d1Unchanged: true,
+      });
+      assert.deepEqual(await parState(), before, 'Rejected requests must preserve PAR and grants');
+      return false;
+    }
+    assert.ok(url.searchParams.has('request_uri'));
     if (module === crossClientParModule) {
       assert.equal(url.searchParams.get('client_id'), 'haip-wallet-2');
       const reference = url.searchParams.get('request_uri')!;
@@ -470,45 +573,18 @@ try {
       const html = await rejection.text();
       assert.ok(html.includes('Invalid authorization request'));
       assert.ok(!html.includes(reference), 'The error page must not disclose the PAR reference');
-      const { chromium } = await import('@playwright/test');
-      const browser = await chromium.launch({
-        headless: true,
-        args: ['--host-resolver-rules=MAP host.docker.internal 127.0.0.1', '--no-proxy-server'],
+      const captured = await captureErrorScreenshot(
+        url,
+        `${format}-cross-client-par-error.jpg`,
+        'Invalid authorization request',
+      );
+      browserReviews.set(format, {
+        ...captured,
+        uploaded: false,
+        expectedSrc: 'ExpectInvalidRequestUriErrorPage',
+        description: 'Actual cross-client PAR error page',
+        d1Unchanged: true,
       });
-      try {
-        const context = await browser.newContext({
-          ignoreHTTPSErrors: true,
-          locale: 'en-US',
-          viewport: { width: 1000, height: 600 },
-        });
-        await context.route('**/*', async (route) => {
-          const target = new URL(route.request().url());
-          if (
-            route.request().method() === 'GET' &&
-            (target.href === url.href ||
-              (target.origin === origin && target.pathname === '/favicon.svg' && !target.search))
-          )
-            await route.continue();
-          else await route.abort();
-        });
-        const screen = await context.newPage();
-        const response = await screen.goto(url.href, { waitUntil: 'networkidle', timeout: 20000 });
-        assert.equal(response?.status(), 400);
-        assert.equal(screen.url(), url.href);
-        assert.equal(await screen.locator('h1').textContent(), 'Invalid authorization request');
-        const jpeg = await screen.screenshot({ type: 'jpeg', quality: 80, fullPage: true });
-        assert.ok(jpeg.byteLength > 0 && jpeg.byteLength <= 500 * 1024);
-        await writeFile(new URL(`${format}-cross-client-par-error.jpg`, directory), jpeg, {
-          mode: 0o600,
-        });
-        crossClientReviews.set(format, {
-          jpeg,
-          screenshotSha256: createHash('sha256').update(jpeg).digest('hex'),
-          uploaded: false,
-        });
-      } finally {
-        await browser.close();
-      }
       assert.deepEqual(await parState(), before, 'Rejected requests must preserve PAR and grants');
       return false;
     }
@@ -521,6 +597,18 @@ try {
       const csrf = /name=csrf value='([^']+)'/.exec(html)?.[1];
       assert.ok(grant && csrf);
       assert.ok(html.includes(`value='${documents[format]}'`));
+      if (options?.leaveUnapproved) {
+        return false;
+      }
+      const isDeny = module === userRejectsModule;
+      const body = isDeny
+        ? new URLSearchParams({ grant, csrf, decision: 'deny' })
+        : new URLSearchParams({
+            grant,
+            csrf,
+            document: documents[format],
+            decision: 'approve',
+          });
       approved = await worker.fetch(`${issuer}/authorize`, {
         method: 'POST',
         redirect: 'manual',
@@ -529,15 +617,10 @@ try {
           Origin: origin,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: new URLSearchParams({
-          grant,
-          csrf,
-          document: documents[format],
-          decision: 'approve',
-        }).toString(),
+        body: body.toString(),
       });
     }
-    assert.equal(approved.status, 303, 'Real CSRF-protected owner approval must produce a code');
+    assert.equal(approved.status, 303, 'Real CSRF-protected owner decision must redirect');
     const callback = new URL(approved.headers.get('location')!);
     assert.equal(
       callback.origin + callback.pathname,
@@ -545,7 +628,8 @@ try {
     );
     assert.ok(
       callback.searchParams.get('code') ||
-        callback.searchParams.get('error') === 'invalid_request_uri',
+        callback.searchParams.get('error') === 'invalid_request_uri' ||
+        (module === userRejectsModule && callback.searchParams.get('error') === 'access_denied'),
     );
     assert.equal(callback.searchParams.get('iss'), issuer);
     // Connect via the pinned local suite port while preserving its registered callback path/query.
@@ -701,7 +785,7 @@ try {
     );
     for (const selected of selectedModules) {
       const module: string = selected.testModule;
-      crossClientReviews.delete(format);
+      browserReviews.delete(format);
       const moduleVariant = selected.variant ?? {
         sender_constrain: 'dpop',
         fapi_profile: 'vci_haip',
@@ -721,6 +805,8 @@ try {
       active = run.id;
       let info: any;
       let approved = false;
+      let reusedFirstVisited = false;
+      let reusedSecondVisited = false;
       const handledRedirects = new Set<string>();
       let halted: string | null = null;
       const deadline =
@@ -735,7 +821,34 @@ try {
           );
           const redirect = redirectEvent?.redirect_to_authorization_endpoint;
           const eventId = redirectEvent?._id;
-          if (redirect && eventId && !handledRedirects.has(eventId)) {
+          if (module === reusedRequestUriPriorModule) {
+            if (!reusedFirstVisited && redirect && eventId && !handledRedirects.has(eventId)) {
+              try {
+                await approveAuthorization(redirect, format, module, { leaveUnapproved: true });
+                await reportBrowserVisit(run.id, redirect);
+                reusedFirstVisited = true;
+                handledRedirects.add(eventId);
+              } catch (failure) {
+                halted = `Owner/callback adapter failed: ${failure instanceof Error ? failure.message : 'unknown'}`;
+                break;
+              }
+            } else if (
+              reusedFirstVisited &&
+              !reusedSecondVisited &&
+              redirect &&
+              entries.some((e: any) => e.msg === 'Make second request to authorization endpoint')
+            ) {
+              try {
+                await reportBrowserVisit(run.id, redirect);
+                approved = (await approveAuthorization(redirect, format, module)) || approved;
+                reusedSecondVisited = true;
+                if (eventId) handledRedirects.add(eventId);
+              } catch (failure) {
+                halted = `Owner/callback adapter failed: ${failure instanceof Error ? failure.message : 'unknown'}`;
+                break;
+              }
+            }
+          } else if (redirect && eventId && !handledRedirects.has(eventId)) {
             try {
               approved = (await approveAuthorization(redirect, format, module)) || approved;
               handledRedirects.add(eventId);
@@ -744,19 +857,20 @@ try {
               break;
             }
           }
-          const crossClientReview = crossClientReviews.get(format);
-          if (module === crossClientParModule && crossClientReview && !crossClientReview.uploaded) {
+          const browserReview = browserReviews.get(format);
+          if (browserReview && !browserReview.uploaded) {
             const review = entries.find(
               (entry: any) =>
                 entry.testId === run.id &&
-                entry.src === 'ExpectInvalidRequestUriErrorPage' &&
+                entry.src === browserReview.expectedSrc &&
                 entry.result === 'REVIEW' &&
                 typeof entry.upload === 'string',
             );
             if (review) {
               assert.match(run.id, /^[A-Za-z0-9_-]{1,100}$/);
               assert.match(review.upload, /^[A-Za-z0-9_-]{1,100}$/);
-              const image = `data:image/jpeg;base64,${crossClientReview.jpeg.toString('base64')}`;
+              const image = `data:image/jpeg;base64,${browserReview.jpeg.toString('base64')}`;
+              const description = encodeURIComponent(browserReview.description);
               await new Promise<void>((resolve, reject) => {
                 const upload = request(
                   {
@@ -764,7 +878,7 @@ try {
                     port: 9443,
                     rejectUnauthorized: false,
                     timeout: 15000,
-                    path: `/api/log/${run.id}/images/${review.upload}?description=Actual%20cross-client%20PAR%20error%20page`,
+                    path: `/api/log/${run.id}/images/${review.upload}?description=${description}`,
                     method: 'POST',
                     headers: { 'Content-Type': 'text/plain' },
                   },
@@ -782,7 +896,7 @@ try {
                 upload.on('timeout', () => upload.destroy(new Error('Suite image upload timeout')));
                 upload.end(image);
               });
-              crossClientReview.uploaded = true;
+              browserReview.uploaded = true;
             }
           }
         }
@@ -798,11 +912,12 @@ try {
         .filter((entry: any) => entry.result === 'FAILURE' || entry.result === 'WARNING')
         .map((entry: any) => ({
           condition: entry.src ?? '',
+          severity: String(entry.result ?? ''),
           message: String(entry.msg ?? '')
             .replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]')
             .slice(0, 500),
         }));
-      const crossClientReview = crossClientReviews.get(format);
+      const browserReview = browserReviews.get(format);
       runs.push({
         format,
         configuration,
@@ -820,12 +935,12 @@ try {
             ? null
             : 'Polling deadline reached'),
         ownerApproval: approved,
-        ...(crossClientReview
+        ...(browserReview
           ? {
               browserReview: {
-                screenshotSha256: crossClientReview.screenshotSha256,
-                uploaded: crossClientReview.uploaded,
-                d1Unchanged: true,
+                screenshotSha256: browserReview.screenshotSha256,
+                uploaded: browserReview.uploaded,
+                d1Unchanged: browserReview.d1Unchanged,
               },
             }
           : {}),
@@ -874,7 +989,9 @@ try {
     planName,
     scope: selection.moduleNames.length
       ? `Selected official HAIP issuer modules against actual workerd; no full-plan pass claim`
-      : `Official HAIP Final metadata and first issuance${negative ? ' plus selected negative modules' : ''}${fapi ? ' and selected inherited FAPI modules' : ''} against actual workerd; no full-plan pass claim`,
+      : fullPlan
+        ? `Full official HAIP Issuer plan (all official modules) against actual workerd; isolated local baseline, not formal certification`
+        : `Official HAIP Final metadata and first issuance${negative ? ' plus selected negative modules' : ''}${fapi ? ' and selected inherited FAPI modules' : ''} against actual workerd; no full-plan pass claim`,
     selectedModules: selectedModules.map((m: any) => m.testModule),
     requestedModules: selection.moduleNames,
     selectedFormats,
@@ -902,12 +1019,23 @@ try {
     });
   }
   console.log(`Private report: ${new URL('summary.json', directory).pathname}`);
-  if (runs.some((run) => run.status !== 'FINISHED' || run.result !== 'PASSED'))
+  const acceptableFullPlanResults = new Set(['PASSED', 'REVIEW', 'WARNING', 'SKIPPED']);
+  if (
+    fullPlan
+      ? runs.some(
+          (run) =>
+            run.status !== 'FINISHED' ||
+            run.halted !== null ||
+            !acceptableFullPlanResults.has(run.result ?? ''),
+        )
+      : runs.some((run) => run.status !== 'FINISHED' || run.result !== 'PASSED')
+  )
     process.exitCode = 1;
 } finally {
   try {
     if (active) await api(`/api/runner/${active}`, undefined, 'DELETE');
   } finally {
+    await crlServer.close();
     if (relay) await new Promise<void>((resolve) => relay!.close(() => resolve()));
     await harness.close();
   }

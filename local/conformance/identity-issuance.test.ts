@@ -32,6 +32,7 @@ import { withNativePresentationHttp } from './support/native-presentation-http.t
 import { issuedWalletVerifier } from './support/issued-wallet-presentation.ts';
 import { androidAttestationFixture, fixtureKey } from './support/android-attestation-fixture.ts';
 import { agePresentationVectors, verifyAgePresentations } from './support/age-presentation.ts';
+import { credentialPki, startDisposableCrlServer } from './support/credential-pki.ts';
 
 const root = 'https://issuer.example';
 const issuer = `${root}/identity/issuer`;
@@ -346,26 +347,46 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
       y: attesterPoint.subarray(33).toString('base64url'),
     },
   });
-  const signingCertificates = Object.fromEntries(
-    await Promise.all(
-      ['sd_jwt', 'mdoc'].map(async (purpose) => {
-        const prefix = purpose === 'mdoc' ? 'mdoc' : 'sd';
-        const read = async (part: string) =>
-          (
-            await readFile(
-              new URL(
-                `../../crates/identity/tests/fixtures/credential/${prefix}-${part}.der`,
-                import.meta.url,
-              ),
-            )
-          ).toString('base64');
-        return [
-          purpose,
-          { chain: [await read('signer')], trust_anchors: [await read('ca')] },
-        ] as const;
-      }),
-    ),
-  );
+  let crlServer: Awaited<ReturnType<typeof startDisposableCrlServer>> | undefined;
+  let signingCertificates: Record<
+    string,
+    { readonly chain: readonly string[]; readonly trust_anchors: readonly string[] }
+  >;
+  if (process.env.MIKAKI_OIDF_WALLET_SUITE === '1') {
+    crlServer = await startDisposableCrlServer();
+    const pki = await credentialPki(
+      new URL(
+        `../generated/wallet-pki-${Date.now()}-${randomBytes(4).toString('hex')}/`,
+        import.meta.url,
+      ),
+      privateJwk,
+      undefined,
+      { mdocCrlUri: crlServer.url },
+    );
+    crlServer.setCrl(pki.mdocCrlDer);
+    signingCertificates = pki.certificates;
+  } else {
+    signingCertificates = Object.fromEntries(
+      await Promise.all(
+        ['sd_jwt', 'mdoc'].map(async (purpose) => {
+          const prefix = purpose === 'mdoc' ? 'mdoc' : 'sd';
+          const read = async (part: string) =>
+            (
+              await readFile(
+                new URL(
+                  `../../crates/identity/tests/fixtures/credential/${prefix}-${part}.der`,
+                  import.meta.url,
+                ),
+              )
+            ).toString('base64');
+          return [
+            purpose,
+            { chain: [await read('signer')], trust_anchors: [await read('ca')] },
+          ] as const;
+        }),
+      ),
+    );
+  }
   const certifiedVars = { ...walletVars };
   delete certifiedVars.IDENTITY_MDOC_CERT_DER;
   const issuerEncryption = await generateKeyPair('ECDH-ES', { extractable: true });
@@ -4264,6 +4285,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
       );
     }
   } finally {
+    if (crlServer) await crlServer.close();
     await harness.close();
   }
 });
