@@ -78,8 +78,9 @@ function encodeCbor(value: unknown): Buffer {
 function createPasskeyFixture() {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = publicKey.export({ format: 'jwk' });
-  assert.equal(typeof jwk.x, 'string');
-  assert.equal(typeof jwk.y, 'string');
+  if (typeof jwk.x !== 'string' || typeof jwk.y !== 'string') {
+    throw new Error('Generated P-256 JWK is missing x or y coordinate');
+  }
   const x = Buffer.from(jwk.x, 'base64url');
   const y = Buffer.from(jwk.y, 'base64url');
   const credId = randomBytes(16);
