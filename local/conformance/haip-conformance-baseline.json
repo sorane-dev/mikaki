@@ -11,7 +11,7 @@
       "format": "sd_jwt_vc",
       "planName": "oid4vci-1_0-issuer-haip-test-plan",
       "displayName": "HAIP Issuer (SD-JWT VC)",
-      "fullFlag": "--positive",
+      "fullFlag": "--authorization-lifecycle",
       "expectedFullModules": [
         "oid4vci-1_0-issuer-metadata-test",
         "oid4vci-1_0-issuer-happy-flow",
@@ -54,7 +54,12 @@
         "fapi2-security-profile-final-ensure-pkce-code-verifier-required",
         "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
         "fapi2-security-profile-final-par-plain-pkce-rejected",
-        "fapi2-security-profile-final-par-without-duplicate-parameters"
+        "fapi2-security-profile-final-par-without-duplicate-parameters",
+        "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
+        "fapi2-security-profile-final-ensure-response-type-token-fails",
+        "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
+        "fapi2-security-profile-final-ensure-holder-of-key-required",
+        "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code"
       ],
       "smokeModules": [
         "oid4vci-1_0-issuer-metadata-test",
@@ -70,7 +75,7 @@
       "format": "mdoc",
       "planName": "oid4vci-1_0-issuer-haip-test-plan",
       "displayName": "HAIP Issuer (mdoc)",
-      "fullFlag": "--positive",
+      "fullFlag": "--authorization-lifecycle",
       "expectedFullModules": [
         "oid4vci-1_0-issuer-metadata-test",
         "oid4vci-1_0-issuer-happy-flow",
@@ -113,7 +118,12 @@
         "fapi2-security-profile-final-ensure-pkce-code-verifier-required",
         "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
         "fapi2-security-profile-final-par-plain-pkce-rejected",
-        "fapi2-security-profile-final-par-without-duplicate-parameters"
+        "fapi2-security-profile-final-par-without-duplicate-parameters",
+        "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
+        "fapi2-security-profile-final-ensure-response-type-token-fails",
+        "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
+        "fapi2-security-profile-final-ensure-holder-of-key-required",
+        "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code"
       ],
       "smokeModules": [
         "oid4vci-1_0-issuer-metadata-test",

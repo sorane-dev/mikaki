@@ -83,8 +83,10 @@ test('HAIP baseline file validates cleanly for all 3 targets', async () => {
   const sdJwt = baseline.targets['issuer-sd-jwt'] as HaipIssuerTargetSpec;
   const mdoc = baseline.targets['issuer-mdoc'] as HaipIssuerTargetSpec;
   const wallet = baseline.targets.wallet as HaipWalletTargetSpec;
-  assert.equal(sdJwt.expectedFullModules.length, 42);
-  assert.equal(mdoc.expectedFullModules.length, 42);
+  assert.equal(sdJwt.fullFlag, '--authorization-lifecycle');
+  assert.equal(mdoc.fullFlag, '--authorization-lifecycle');
+  assert.equal(sdJwt.expectedFullModules.length, 47);
+  assert.equal(mdoc.expectedFullModules.length, 47);
   assert.equal(wallet.expectedOfficialPassModules.length, 11);
   assert.equal(wallet.expectedHostRejectionModules.length, 2);
 });
@@ -102,7 +104,7 @@ test('issuer full and smoke evaluations pass on matching baseline and reject reg
     'full',
   );
   assert.equal(fullOk.ok, true);
-  assert.deepEqual(fullOk.counts, { PASSED: 42, FAILED: 0, UNFINISHED: 0 });
+  assert.deepEqual(fullOk.counts, { PASSED: 47, FAILED: 0, UNFINISHED: 0 });
 
   const smokeOk = evaluateHaipIssuerRun(
     'issuer-sd-jwt',

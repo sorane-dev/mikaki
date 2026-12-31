@@ -142,6 +142,11 @@ jobs:
         run: npm run test:fonts
       - name: MDS durable operation regressions
         run: node --test local/conformance/mds-operation.test.ts
+      - name: FIDO2 Server conformance adapter HTTP and MDS regressions
+        run: |
+          cargo test --locked -p mikaki-browser-wasm --example conformance_server
+          cargo build --locked -p mikaki-browser-wasm --example conformance_server
+          npm run test:fido2-conformance-adapter
       - name: Project size, coverage, and dependency trends
         run: node scripts/metrics.ts --coverage artifacts/native-coverage.json --output-dir artifacts/metrics
       - name: Summarize native coverage and browser Wasm sizes

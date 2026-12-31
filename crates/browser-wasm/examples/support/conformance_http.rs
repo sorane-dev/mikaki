@@ -334,7 +334,9 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
 }
 fn metadata(profile: webauthn::metadata::MdsProfile) -> Result<Vec<Metadata>> {
     let mut entries = Vec::new();
-    let mut files = fs::read_dir("target/fido-metadata")?.collect::<std::io::Result<Vec<_>>>()?;
+    let metadata_dir =
+        std::env::var("FIDO_METADATA_DIR").unwrap_or_else(|_| "target/fido-metadata".into());
+    let mut files = fs::read_dir(&metadata_dir)?.collect::<std::io::Result<Vec<_>>>()?;
     files.sort_by_key(|f| f.file_name());
     for file in files
         .into_iter()
@@ -368,7 +370,8 @@ fn metadata(profile: webauthn::metadata::MdsProfile) -> Result<Vec<Metadata>> {
         });
     }
     let mut valid_blobs = 0;
-    let mut files = fs::read_dir("target/fido-mds")?.collect::<std::io::Result<Vec<_>>>()?;
+    let mds_dir = std::env::var("FIDO_MDS_DIR").unwrap_or_else(|_| "target/fido-mds".into());
+    let mut files = fs::read_dir(&mds_dir)?.collect::<std::io::Result<Vec<_>>>()?;
     files.sort_by_key(|f| f.file_name());
     for file in files
         .into_iter()

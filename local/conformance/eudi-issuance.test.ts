@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { Agent, createServer, request } from 'node:https';
 import { createServer as portReservation } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,7 @@ import {
   jwtVerify,
   type JWK,
 } from 'jose';
+import { assertAllowedEudiCheckout } from './support/eudi-checkout.ts';
 import { prepareEudiAttesterFixture } from './support/eudi-attester-fixture.ts';
 import { identityFixture } from './support/identity-fixture.ts';
 import { credentialPki } from './support/credential-pki.ts';
@@ -82,7 +83,7 @@ for (const profile of [
         : `patched eudi-dev ${profile} completes HAIP issuance and persisted presentation`,
     { skip: !checkout, timeout: 180000 },
     async () => {
-      assert.ok(checkout!.startsWith('/private/tmp/'));
+      assertAllowedEudiCheckout(checkout!);
       assert.equal(
         (await run('git', ['rev-parse', 'HEAD'], { cwd: checkout })).stdout.trim(),
         commit,
@@ -878,6 +879,7 @@ for (const profile of [
           assert.equal(receipts.size, 0);
           assert.equal(calls.get('/identity/issuer/token'), undefined);
           assert.equal(calls.get('/identity/issuer/credential'), undefined);
+          await mkdir('local/generated', { recursive: true, mode: 0o700 });
           await writeFile(
             'local/generated/eudi-haip-attestation-summary.json',
             JSON.stringify(
@@ -959,6 +961,7 @@ for (const profile of [
         }
         assert.equal(gets, 2);
         assert.equal(posts, 2);
+        await mkdir('local/generated', { recursive: true, mode: 0o700 });
         await writeFile(
           dedicated
             ? jwtAttestation
