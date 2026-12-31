@@ -2,9 +2,12 @@
 pub mod delegation;
 pub mod work;
 
+#[cfg(feature = "webauthn")]
 use mikaki_webauthn::{self as webauthn, Invalid};
+#[cfg(feature = "webauthn")]
 use serde::Deserialize;
 
+#[cfg(feature = "webauthn")]
 #[derive(Deserialize)]
 pub struct Ceremony {
     pub purpose: String,
@@ -15,6 +18,7 @@ pub struct Ceremony {
     pub context: webauthn::Context,
 }
 
+#[cfg(feature = "webauthn")]
 impl Ceremony {
     fn validate(
         &self,
@@ -62,7 +66,7 @@ impl Ceremony {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "webauthn"))]
 mod tests {
     use super::*;
     #[test]
