@@ -70,13 +70,9 @@ async function hmac(
   key: Uint8Array,
   value: Uint8Array,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const imported = await crypto.subtle.importKey(
-    'raw',
-    bytes(key),
-    { name: 'HMAC', hash },
-    false,
-    ['sign'],
-  );
+  const imported = await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash }, false, [
+    'sign',
+  ]);
   return new Uint8Array(await crypto.subtle.sign('HMAC', imported, bytes(value)));
 }
 
