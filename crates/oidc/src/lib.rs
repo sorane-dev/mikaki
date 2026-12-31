@@ -8,6 +8,7 @@ mod exchange;
 mod signing;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod token_boundary_tests;
+mod token_exchange;
 
 pub use client_assertion::{
     ClientAssertionKey, ClientAssertionPolicy, InvalidClientAssertion, VerifiedClientAssertion,
@@ -41,6 +42,16 @@ pub use signing::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use signing::P256TokenSigner;
+pub use token_exchange::{
+    ACCESS_TOKEN_TYPE, ActorClaim, ConfirmationClaim, DelegatedAccessTokenClaims,
+    DelegatedAccessTokenSigningInput, IssuerPublicKey, JWT_TOKEN_TYPE, MAX_CLOCK_SKEW_SECONDS,
+    MAX_DELEGATED_TOKEN_TTL_SECONDS, MAX_FORM_BYTES, RAR_TYPE_BOUNDED_DELEGATION,
+    RarAuthorizationDetail, TOKEN_EXCHANGE_GRANT_TYPE, TokenExchangeError,
+    ValidatedTokenExchangeInput, VerifiedDelegatedAccessToken, parse_token_exchange_form,
+    verify_delegated_access_token_async, verify_dpop_bound_resource_request_async,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use token_exchange::{verify_delegated_access_token, verify_dpop_bound_resource_request};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::{Deserialize, Serialize};
