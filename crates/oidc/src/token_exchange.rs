@@ -302,7 +302,7 @@ pub struct DelegatedAccessTokenClaims {
 }
 
 impl DelegatedAccessTokenClaims {
-    fn validate(&self) -> Result<(), TokenExchangeError> {
+    pub fn validate(&self) -> Result<(), TokenExchangeError> {
         let iss = endpoint(&self.iss).map_err(|_| TokenExchangeError::InvalidClaims)?;
         if self.iss.contains('?')
             || self.iss.contains('#')
