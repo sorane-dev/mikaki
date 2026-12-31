@@ -4,11 +4,12 @@ use crate::vault_http::Owner;
 use worker::D1Database;
 
 pub(crate) const CLAIM: &str = "mikaki_linked_document";
-const FIELDS: [(&str, &str); 7] = [
+const FIELDS: [(&str, &str); 8] = [
     ("name", "氏名"),
     ("address", "住所"),
     ("birthdate", "生年月日"),
     ("gender", "性別"),
+    ("nationality", "国籍コード"),
     ("document_expiry_date", "身分証の有効期限"),
     ("age_over_18", "18歳以上か（生年月日の値は公開しない）"),
     ("age_over_20", "20歳以上か（生年月日の値は公開しない）"),
@@ -34,7 +35,9 @@ pub(crate) async fn userinfo(
     if !enabled(env) {
         return Ok(None);
     }
-    let (trust, current_policy) = trust_policy(env)?;
+    let Some((trust, current_policy)) = optional_trust_policy(env)? else {
+        return Ok(None);
+    };
     let row=db.prepare("SELECT d.document_json,r.fields_json FROM token_issue ti \
         JOIN authorization_code ac ON ac.code_hash=ti.code_hash \
         JOIN code_context cc ON cc.code_hash=ac.code_hash \
@@ -102,6 +105,7 @@ pub(crate) async fn userinfo(
             "address" => Some(a.address.as_str()),
             "birthdate" => Some(a.birth_date.as_str()),
             "gender" => Some(a.gender.as_str()),
+            "nationality" => a.nationality.as_deref(),
             "document_expiry_date" => a.expiry_date.as_deref(),
             _ => return Err(server_error()),
         };
@@ -255,6 +259,7 @@ struct ReleaseForm {
     address: Option<String>,
     birthdate: Option<String>,
     gender: Option<String>,
+    nationality: Option<String>,
     document_expiry_date: Option<String>,
     age_over_18: Option<String>,
     age_over_20: Option<String>,
@@ -306,6 +311,7 @@ pub(crate) async fn release_post(
         body.address,
         body.birthdate,
         body.gender,
+        body.nationality,
         body.document_expiry_date,
         body.age_over_18,
         body.age_over_20,
@@ -330,20 +336,28 @@ pub(crate) async fn release_post(
             if !enabled(&ctx.env) {
                 return error(404, "not_found");
             }
-            let (_, current_policy) = policy(&ctx)?;
+            let card_policy_hash = if super::enabled(&ctx) && issuance_enabled(&ctx) {
+                optional_trust_policy(&ctx.env)?.map(|(_, h)| h)
+            } else {
+                None
+            };
+            let passport_policy_hash = passport::active_policy(&ctx.env)?.map(|(_, h, _)| h);
+            if card_policy_hash.is_none() && passport_policy_hash.is_none() {
+                return error(503, "issuer_unavailable");
+            }
             let fields = serde_json::to_string(&fields).map_err(|_| server_error())?;
             let result=db.prepare("INSERT INTO identity_claim_release(account_id,client_id,document_id,epoch,client_revision,connection_grant_version,fields_json,expires_at,version,active) \
                 SELECT d.account_id,c.client_id,d.document_id,a.epoch,c.revision,g.grant_version,?4,min(d.valid_until,unixepoch()+3600),?9+1,1 \
                 FROM identity_document d JOIN account_security a ON a.account_id=d.account_id \
                 JOIN app_connection g ON g.account_id=d.account_id AND g.client_id=?2 JOIN client c ON c.client_id=g.client_id \
-                WHERE d.account_id=?1 AND d.document_id=?3 AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash=?8 \
+                WHERE d.account_id=?1 AND d.document_id=?3 AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash IN (?8,?10) \
                 AND coalesce((SELECT version FROM identity_claim_release WHERE account_id=?1 AND client_id=?2),0)=?9 \
                 AND a.active=1 AND a.epoch=d.epoch AND g.active=1 AND c.active=1 AND c.revision=?5 AND g.grant_version=?6 \
                 AND EXISTS(SELECT 1 FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id \
                     JOIN credential cr ON cr.credential_id=ss.credential_id AND cr.account_id=ss.account_id \
                     WHERE sx.secret_hash=?7 AND ss.account_id=d.account_id AND ss.epoch=a.epoch AND ss.revoked=0 AND ss.expires_at>unixepoch() AND cr.active=1) \
                 ON CONFLICT(account_id,client_id) DO UPDATE SET document_id=excluded.document_id,epoch=excluded.epoch,client_revision=excluded.client_revision,connection_grant_version=excluded.connection_grant_version,fields_json=excluded.fields_json,expires_at=excluded.expires_at,version=excluded.version,active=1 WHERE identity_claim_release.version=?9")
-                .bind(&[js(&owner.account_id),js(&client),js(&body.document),js(&fields),JsValue::from_f64(revision as f64),JsValue::from_f64(grant as f64),js(&owner.secret_hash),js(&current_policy),JsValue::from_f64(version as f64)])?.run().await?;
+                .bind(&[js(&owner.account_id),js(&client),js(&body.document),js(&fields),JsValue::from_f64(revision as f64),JsValue::from_f64(grant as f64),js(&owner.secret_hash),js(card_policy_hash.as_deref().unwrap_or("")),JsValue::from_f64(version as f64),js(passport_policy_hash.as_deref().unwrap_or(""))])?.run().await?;
             if result.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
                 return error(409, "consent_changed");
             }

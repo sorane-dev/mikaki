@@ -53,11 +53,14 @@ fn main() {
             document_type: DocumentType::MyNumberCard,
             expiry_date: None,
             backend_verifiable: true,
+            nationality: None,
         },
         trusted_key_id: "fixture-card-issuer".into(),
         verified_at: now - 60,
         assurance: "issuer_signed_static_data".into(),
         attributes_source: "input_support_ef".into(),
+        checked_data_groups: None,
+        evidence_valid_until: None,
     };
     let validity = Validity::new(&document, now, u64::MAX).unwrap();
     let profile = ClaimProfile::age_only();

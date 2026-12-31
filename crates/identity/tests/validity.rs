@@ -64,11 +64,14 @@ fn document(expiry: Option<&str>) -> VerifiedDocument {
             },
             expiry_date: expiry.map(str::to_string),
             backend_verifiable: true,
+            nationality: None,
         },
         trusted_key_id: "fixture".into(),
         verified_at: NOW,
         assurance: "issuer_signed_static_data".into(),
         attributes_source: "fixture".into(),
+        checked_data_groups: None,
+        evidence_valid_until: None,
     }
 }
 fn keys() -> (SigningKey, PublicJwk, PublicJwk) {

@@ -19,6 +19,28 @@ fn policy_from_env(env: &worker::Env) -> worker::Result<model::Policy> {
         Err(_) => Ok(model::Policy::default()),
     }
 }
+pub(super) fn passport_policy_hash(policy: &model::Policy) -> String {
+    hash(&format!("passport:{}", policy.fingerprint()))
+}
+pub(super) fn active_policy(
+    env: &worker::Env,
+) -> worker::Result<Option<(model::Policy, String, u64)>> {
+    if !env
+        .var("IDENTITY_ENABLED")
+        .is_ok_and(|v| v.to_string() == "true")
+        || !env
+            .var("IDENTITY_PASSPORT_ENABLED")
+            .is_ok_and(|v| v.to_string() == "true")
+    {
+        return Ok(None);
+    }
+    let policy = policy_from_env(env)?;
+    let Ok(valid_until) = policy.valid_until(now()?) else {
+        return Ok(None);
+    };
+    let doc_policy_hash = passport_policy_hash(&policy);
+    Ok(Some((policy, doc_policy_hash, valid_until)))
+}
 #[derive(serde::Serialize)]
 pub(crate) struct Readiness {
     fingerprint: String,
@@ -247,6 +269,14 @@ struct Decision {
     csrf: String,
     decision: String,
 }
+#[derive(Deserialize)]
+struct PendingApprovalRow {
+    holder_json: String,
+    projection_json: String,
+    policy_hash: String,
+    created_at: u64,
+    evidence_until: u64,
+}
 pub(crate) async fn approve_post(
     mut req: Request,
     ctx: RouteContext<()>,
@@ -274,18 +304,91 @@ pub(crate) async fn approve_post(
     let Some(owner) = owner(&req, &db).await? else {
         return error(401, "authentication_required");
     };
-    let state = if body.decision == "approve" {
-        "approved"
+    let policy_fingerprint = policy(&ctx)?.fingerprint();
+    if body.decision == "deny" {
+        let r = if haip_active {
+            db.prepare("UPDATE identity_passport_transaction SET state='denied',csrf_hash=NULL WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+                .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER)])?.run().await?
+        } else {
+            db.prepare("UPDATE identity_passport_transaction SET state='denied',csrf_hash=NULL WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+                .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint)])?.run().await?
+        };
+        if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+            return error(409, "transaction_unavailable");
+        }
+        return Response::builder().with_header("Cache-Control","no-store")?.from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>操作完了</title><p>操作が完了しました。Mikakiアプリに戻って受取操作を続けてください。</p></html>");
+    }
+    let pending = if haip_active {
+        db.prepare("SELECT holder_json,projection_json,policy_hash,created_at,evidence_until FROM identity_passport_transaction WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6")
+            .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER)])?
+            .first::<PendingApprovalRow>(None)
+            .await?
     } else {
-        "denied"
+        db.prepare("SELECT holder_json,projection_json,policy_hash,created_at,evidence_until FROM identity_passport_transaction WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5")
+            .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint)])?
+            .first::<PendingApprovalRow>(None)
+            .await?
     };
-    let r = if haip_active {
-        db.prepare("UPDATE identity_passport_transaction SET state=?1,csrf_hash=NULL WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND holder_json=?7 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
-            .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy(&ctx)?.fingerprint()),js(LINK_ONLY_HOLDER)])?.run().await?
-    } else {
-        db.prepare("UPDATE identity_passport_transaction SET state=?1,csrf_hash=NULL WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
-            .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy(&ctx)?.fingerprint())])?.run().await?
+    let Some(pending) = pending else {
+        return error(409, "transaction_unavailable");
     };
+    if is_link_only(&pending.holder_json) {
+        let Some((current_policy, doc_policy_hash, policy_until)) = active_policy(&ctx.env)? else {
+            return error(409, "transaction_unavailable");
+        };
+        if pending.policy_hash != current_policy.fingerprint() {
+            return error(409, "transaction_unavailable");
+        }
+        let current_time = now()?;
+        let effective_until = pending.evidence_until.min(policy_until);
+        if pending.created_at == 0
+            || pending.created_at > current_time.saturating_add(5)
+            || effective_until <= current_time
+        {
+            return error(409, "transaction_unavailable");
+        }
+        let verified_at = pending.created_at.min(current_time);
+        let projection: mikaki_identity::verified_claims::PassportProjection =
+            serde_json::from_str(&pending.projection_json).map_err(|_| server_error())?;
+        let document = mikaki_identity::verified_claims::linked_passport_document_from_projection(
+            &projection,
+            &pending.policy_hash,
+            verified_at,
+            effective_until,
+        )
+        .map_err(|_| server_error())?;
+        let document_json = serde_json::to_string(&document)?;
+        let results = db
+            .batch(vec![
+                db.prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL,projection_json='{}',evidence_hash='' WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch) RETURNING tx_id")
+                    .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER)])?,
+                db.prepare("INSERT INTO identity_transaction(tx_id,poll_hash,holder_json,document_json,policy_hash,created_at,expires_at,state,account_id,epoch,session_hash) SELECT tx_id,tx_id,?6,?7,?8,created_at,expires_at,'pending',account_id,epoch,session_hash FROM identity_passport_transaction WHERE tx_id=?1 AND state='approved' AND csrf_hash IS NULL AND holder_json=?6 AND account_id=?4 AND session_hash=?3 AND NOT EXISTS(SELECT 1 FROM identity_transaction WHERE tx_id=?1)")
+                    .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER),js(&document_json),js(&doc_policy_hash)])?,
+                db.prepare("UPDATE identity_transaction SET state='approved' WHERE tx_id=?1 AND state='pending' AND holder_json=?6 AND account_id=?4 AND session_hash=?3 RETURNING tx_id")
+                    .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER)])?,
+                db.prepare("UPDATE identity_document SET valid_until=min(valid_until,?2) WHERE document_id=?1 AND account_id=?3 AND revoked=0 AND valid_until>?2")
+                    .bind(&[js(&body.tx),JsValue::from_f64(effective_until as f64),js(&owner.account_id)])?,
+            ])
+            .await?;
+        let passport_changed = results
+            .first()
+            .and_then(|r| r.results::<Value>().ok())
+            .is_some_and(|rows| rows.len() == 1);
+        let link_changed = results
+            .get(2)
+            .and_then(|r| r.results::<Value>().ok())
+            .is_some_and(|rows| rows.len() == 1);
+        if !passport_changed || !link_changed {
+            return error(409, "transaction_unavailable");
+        }
+        return Response::builder().with_header("Cache-Control", "no-store")?
+            .from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>紐付け完了</title><p>旅券の検証済み属性をアカウントに紐付けました。</p><a href=/identity>紐付けた属性を確認</a></html>");
+    }
+    let r = db
+        .prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+        .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(&pending.holder_json)])?
+        .run()
+        .await?;
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return error(409, "transaction_unavailable");
     }

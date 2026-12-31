@@ -71,6 +71,8 @@ pub struct CardPreview {
     pub expiry_date: Option<String>,
     #[serde(default)]
     pub backend_verifiable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nationality: Option<String>,
 }
 impl Drop for CardPreview {
     fn drop(&mut self) {
@@ -80,6 +82,9 @@ impl Drop for CardPreview {
         self.gender.zeroize();
         if let Some(date) = &mut self.expiry_date {
             date.zeroize();
+        }
+        if let Some(nationality) = &mut self.nationality {
+            nationality.zeroize();
         }
     }
 }
@@ -249,6 +254,7 @@ pub fn parse_preview(raw: &[u8]) -> Result<CardPreview, CardFailure> {
         document_type: DocumentType::MyNumberCard,
         expiry_date: None,
         backend_verifiable: true,
+        nationality: None,
     })
 }
 
@@ -743,6 +749,7 @@ pub fn parse_license(raw: &[u8]) -> Result<CardPreview, CardFailure> {
         document_type: DocumentType::DrivingLicense,
         expiry_date: Some(date(0x1b)?),
         backend_verifiable: true,
+        nationality: None,
     })
 }
 
