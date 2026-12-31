@@ -14,7 +14,7 @@ import {
   selectOfficialHaipModules,
 } from './haip-issuer-selection.ts';
 import { identityFixture } from './support/identity-fixture.ts';
-import { credentialPki } from './support/credential-pki.ts';
+import { credentialPki, startDisposableCrlServer } from './support/credential-pki.ts';
 
 const sourceRevision = '5390a9158ef7b34a3e623e705e2101d11bd43d9c';
 const suiteImage =
@@ -351,7 +351,16 @@ config.vars.IDENTITY_WALLET_CLIENTS = JSON.stringify(
     attesters: ['https://disposable-attester.example'],
   })),
 );
-const credentialTrust = await credentialPki(new URL('credential-pki/', directory), signing);
+const crlServer = await startDisposableCrlServer();
+const credentialTrust = await credentialPki(
+  new URL('credential-pki/', directory),
+  signing,
+  undefined,
+  {
+    mdocCrlUri: crlServer.url,
+  },
+);
+crlServer.setCrl(credentialTrust.mdocCrlDer);
 config.vars.IDENTITY_CREDENTIAL_CERTIFICATES = JSON.stringify(credentialTrust.certificates);
 const keyAttesterKey = await generateKeyPair('ES256', { extractable: true });
 const keyAttesterJwk = {
@@ -1026,6 +1035,7 @@ try {
   try {
     if (active) await api(`/api/runner/${active}`, undefined, 'DELETE');
   } finally {
+    await crlServer.close();
     if (relay) await new Promise<void>((resolve) => relay!.close(() => resolve()));
     await harness.close();
   }
