@@ -26,7 +26,7 @@ The profile is `mikaki-managed-work-v1`. Workload proposal submission uses `repo
 
 Requests bind owner epoch, policy/request revision, selected disclosure, recipient, task repository, upstream target/ref/head, operations and deadline. Runs additionally bind issuer revision, client, logical workload, instance, grant and proof key. Approvals bind the exact candidate and target to current owner authority. Relevant changes require fresh authorization at commitment. Unknown dispatched effects preserve identity; reconciliation cannot create another dispatch.
 
-[Source rules](../crates/auth/src/work/sources.rs) validate selected membership, versions, access receipts and actual content digests. [Disclosure rules](../crates/auth/src/work/disclosure.rs) distinguish selected snapshot contents from reachable code history. Storage/Git adapters must independently establish these facts.
+[Source rules](../crates/auth/src/work/sources.rs) validate selected membership, versions, access receipts and actual content digests. `crates/auth/src/work/disclosure.rs` (retired under [ADR 0019](adr/0019-bounded-delegation-core.md)) distinguished selected snapshot contents from reachable code history. Storage/Git adapters must independently establish these facts.
 
 [Credential custody](../crates/auth/src/work/credentials.rs) binds an attempt to preparation, role, purpose and expected repository. Initial/upload purposes use write scope; readback uses read scope. Secret envelopes authenticate the attempt, observed repository/token/expiry and wrapping-key generation. These rules do not issue/revoke a provider token or prove Git refusal.
 
