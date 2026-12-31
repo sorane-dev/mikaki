@@ -12,6 +12,8 @@ on:
       - crates/worker/Cargo.toml
       - config/**
       - local/conformance/oidf-local-worker.ts
+      - local/conformance/oidf-userinfo-claims-stub.ts
+      - local/conformance/wrangler.oidf-userinfo-claims.jsonc
       - local/conformance/run-passkey-oidf.ts
       - local/conformance/run-oidc-conformance-ci.ts
       - local/conformance/oidc-conformance-baseline.json
@@ -32,6 +34,8 @@ on:
       - crates/worker/Cargo.toml
       - config/**
       - local/conformance/oidf-local-worker.ts
+      - local/conformance/oidf-userinfo-claims-stub.ts
+      - local/conformance/wrangler.oidf-userinfo-claims.jsonc
       - local/conformance/run-passkey-oidf.ts
       - local/conformance/run-oidc-conformance-ci.ts
       - local/conformance/oidc-conformance-baseline.json
