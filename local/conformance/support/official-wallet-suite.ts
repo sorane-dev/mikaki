@@ -421,30 +421,30 @@ export async function withOfficialWalletSuite(
         if (!(await executeModule(command, module))) failures.push(module);
     },
   });
-  await writeFile(
-    new URL('summary.json', directory),
-    JSON.stringify(
-      {
-        server,
-        revision,
-        format,
-        planName,
-        results,
-        failures,
-        officialPasses: results.filter(
-          (r) =>
-            r.status === 'FINISHED' &&
-            r.result === 'PASSED' &&
-            !r.adapterError &&
-            Object.values(r.counts).every((count) => count === 0),
-        ).length,
-        hostRejections: results.filter((r) => r.hostProbe === 'REJECTED').length,
-        evidencePending: results.filter((r) => r.officialEvidence).map((r) => r.module),
-      },
-      null,
-      2,
-    ),
-    { mode: 0o600 },
-  );
+  const summary = {
+    server,
+    revision,
+    format,
+    planName,
+    results,
+    failures,
+    officialPasses: results.filter(
+      (r) =>
+        r.status === 'FINISHED' &&
+        r.result === 'PASSED' &&
+        !r.adapterError &&
+        Object.values(r.counts).every((count) => count === 0),
+    ).length,
+    hostRejections: results.filter((r) => r.hostProbe === 'REJECTED').length,
+    evidencePending: results.filter((r) => r.officialEvidence).map((r) => r.module),
+  };
+  await writeFile(new URL('summary.json', directory), JSON.stringify(summary, null, 2), {
+    mode: 0o600,
+  });
+  if (process.env.MIKAKI_HAIP_WALLET_SUMMARY_DIR) {
+    await mkdir(process.env.MIKAKI_HAIP_WALLET_SUMMARY_DIR, { recursive: true, mode: 0o700 });
+    const file = `${process.env.MIKAKI_HAIP_WALLET_SUMMARY_DIR}/${format === 'dc+sd-jwt' ? 'sd_jwt_vc' : 'iso_mdl'}.json`;
+    await writeFile(file, JSON.stringify(summary, null, 2), { mode: 0o600 });
+  }
   assert.deepEqual(failures, [], 'Selected official Wallet modules failed');
 }

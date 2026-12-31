@@ -126,6 +126,26 @@ docker compose -p mikaki-oidc-conformance -f local/conformance/oidc-suite.compos
 
 For `backchannel-logout`, `127.0.0.1 suite-frontend` must resolve on the host, and the orchestrator sets `NODE_TLS_REJECT_UNAUTHORIZED=0` strictly for the isolated fixture child process. CI uploads only sanitized `result.json` and `summary.md` reports (commit SHA, build/lock SHA-256 fingerprints, suite metadata, and verdict counts); private keys, passkeys, client secrets, and raw suite logs remain ignored under `local/generated/` and are never uploaded. Passing this workflow is isolated local-suite regression evidence, not formal OpenID Foundation certification or production-edge TLS verification.
 
+## CI HAIP (OID4VCI / OID4VP) conformance workflow
+
+The [HAIP conformance workflow](../../.github/workflows/haip-conformance.yml) runs three targets (`issuer-sd-jwt`, `issuer-mdoc`, and `wallet`) against the digest-pinned suite in [haip-suite.compose.yml](haip-suite.compose.yml) (port `9443`, `release-v5.3.1` rev `440eec8`) using a two-tier schedule:
+
+- **PR and `main` push (`smoke`)**: triggered only when identity/Worker/config/HAIP-conformance paths change. Runs 6 fast Issuer modules per format plus the host Wallet suite (`dc+sd-jwt` and `mso_mdoc`).
+- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 42 `--positive` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`) and the host Wallet suite (`11` official passes + `2` host-only silent rejections per format).
+
+The [HAIP baseline specification](haip-conformance-baseline.json) and [HAIP policy evaluator](haip-conformance-policy.ts) keep `OFFICIAL_PASSED` and `HOST_REJECTED_PENDING_SCREEN` strictly separate and fail on suite tag/revision mismatch, timeouts, non-zero FAILURE/ERROR/WARNING counts, missing/extra modules, or verdict drift. Unit tests run in ordinary CI via `npm run test:haip-conformance-policy`.
+
+Local reproduction for a single target after building the Worker bundle (and `cargo build -p mikaki-identity --example haip_wallet --locked` for `wallet`):
+
+```sh
+docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compose.yml up -d
+node local/conformance/run-haip-conformance-ci.ts --target issuer-sd-jwt --mode smoke --suite-url https://localhost:9443 --output-dir artifacts/haip-conformance/issuer-sd-jwt
+node local/conformance/run-haip-conformance-ci.ts --target wallet --mode full --suite-url https://localhost:9443 --output-dir artifacts/haip-conformance/wallet
+docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compose.yml down -v --remove-orphans
+```
+
+CI uploads only sanitized `result.json` and `summary.md` reports; private configs, disposable PKI keys, and raw suite logs remain ignored under `local/generated/` and are never uploaded. Passing this workflow is isolated local-suite regression evidence, not full HAIP certification, physical Wallet verification, or production trust qualification.
+
 ## Managed restart and physical checks (2026-09-29)
 
 ```sh

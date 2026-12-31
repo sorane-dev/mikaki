@@ -1,0 +1,216 @@
+name: haip-conformance
+on:
+  pull_request:
+    paths:
+      - .github/workflows/haip-conformance.yml
+      - crates/identity/**
+      - crates/worker/src/identity/**
+      - crates/worker/src/lib.rs
+      - crates/worker/migrations/**
+      - crates/worker/wrangler.jsonc
+      - crates/worker/Cargo.toml
+      - config/**
+      - local/conformance/haip-*
+      - local/conformance/identity-issuance.test.ts
+      - local/conformance/support/official-wallet-suite.ts
+      - local/conformance/support/rust-haip-wallet.ts
+      - local/conformance/support/credential-pki.ts
+      - local/conformance/support/identity-fixture.ts
+      - local/conformance/support/reader-pki.ts
+      - local/conformance/run-haip-conformance-ci.ts
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/haip-conformance.yml
+      - crates/identity/**
+      - crates/worker/src/identity/**
+      - crates/worker/src/lib.rs
+      - crates/worker/migrations/**
+      - crates/worker/wrangler.jsonc
+      - crates/worker/Cargo.toml
+      - config/**
+      - local/conformance/haip-*
+      - local/conformance/identity-issuance.test.ts
+      - local/conformance/support/official-wallet-suite.ts
+      - local/conformance/support/rust-haip-wallet.ts
+      - local/conformance/support/credential-pki.ts
+      - local/conformance/support/identity-fixture.ts
+      - local/conformance/support/reader-pki.ts
+      - local/conformance/run-haip-conformance-ci.ts
+  schedule:
+    - cron: '47 4 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Run full targets or fast Issuer smoke subsets
+        type: choice
+        options:
+          - full
+          - smoke
+        default: full
+      target:
+        description: Select one HAIP target or all three targets
+        type: choice
+        options:
+          - all
+          - issuer-sd-jwt
+          - issuer-mdoc
+          - wallet
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: haip-conformance-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: true
+      WRANGLER_SEND_METRICS: false
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_MODE: ${{ inputs.mode }}
+      INPUT_TARGET: ${{ inputs.target }}
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+      targets: ${{ steps.resolve.outputs.targets }}
+      bundle_artifact_id: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Resolve mode and target matrix
+        id: resolve
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            mode="full"
+            target="all"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            mode="${INPUT_MODE:-full}"
+            target="${INPUT_TARGET:-all}"
+          else
+            mode="smoke"
+            target="all"
+          fi
+          case "$mode" in
+            full|smoke) ;;
+            *) echo "Invalid mode: $mode" >&2; exit 2 ;;
+          esac
+          case "$target" in
+            all) targets='["issuer-sd-jwt","issuer-mdoc","wallet"]' ;;
+            issuer-sd-jwt|issuer-mdoc|wallet) targets="[\"$target\"]" ;;
+            *) echo "Invalid target: $target" >&2; exit 2 ;;
+          esac
+          printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
+          printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
+      - uses: ./.github/actions/setup-rust-cache
+      - uses: ./.github/actions/setup-cargo-tools
+        with:
+          profile: worker
+      - run: npm ci
+      - name: Validate HAIP conformance baseline and selection policies
+        run: |
+          npm run test:haip-conformance-policy
+          node --test local/conformance/haip-issuer-selection.test.ts
+      - name: Build Worker bundle and host HAIP Wallet binary
+        run: |
+          npm run generate:i18n
+          npm run build:policy
+          worker-build --release crates/worker
+          cargo build -p mikaki-identity --example haip_wallet --locked
+      - id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: haip-conformance-bundle-${{ github.run_attempt }}
+          path: |
+            crates/worker/build/
+            local/generated/worker-policy.json
+            target/debug/examples/haip_wallet
+          if-no-files-found: error
+          retention-days: 1
+
+  conformance:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: true
+      WRANGLER_SEND_METRICS: false
+      HAIP_MODE: ${{ needs.build.outputs.mode }}
+      HAIP_TARGET: ${{ matrix.target }}
+      MIKAKI_HAIP_WALLET_PREBUILT: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.build.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.bundle_artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: .
+      - name: Verify downloaded Worker bundle and host Wallet binary
+        run: |
+          test -f crates/worker/build/worker/shim.mjs
+          test -f crates/worker/build/index_bg.wasm
+          test -f local/generated/worker-policy.json
+          test -f target/debug/examples/haip_wallet
+          chmod +x target/debug/examples/haip_wallet
+      - run: npm ci
+      - name: Start pinned OIDF HAIP conformance suite
+        run: docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compose.yml up -d
+      - name: Run HAIP conformance target against baseline
+        run: |
+          node local/conformance/run-haip-conformance-ci.ts \
+            --target "$HAIP_TARGET" \
+            --mode "$HAIP_MODE" \
+            --suite-url https://localhost:9443 \
+            --output-dir "artifacts/haip-conformance/$HAIP_TARGET"
+      - name: Publish target summary
+        if: always()
+        run: |
+          summary_file="artifacts/haip-conformance/$HAIP_TARGET/summary.md"
+          if [ -f "$summary_file" ]; then
+            cat "$summary_file" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Stop pinned OIDF HAIP conformance suite
+        if: always()
+        run: docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compose.yml down -v --remove-orphans
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: haip-conformance-${{ matrix.target }}-${{ github.run_attempt }}
+          path: artifacts/haip-conformance/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  summary:
+    needs: [build, conformance]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BUILD_RESULT: ${{ needs.build.result }}
+      CONFORMANCE_RESULT: ${{ needs.conformance.result }}
+    steps:
+      - name: Require build and every selected HAIP conformance target to succeed
+        run: |
+          set -euo pipefail
+          test "$BUILD_RESULT" = "success" || { echo "build: $BUILD_RESULT" >&2; exit 1; }
+          test "$CONFORMANCE_RESULT" = "success" || { echo "conformance: $CONFORMANCE_RESULT" >&2; exit 1; }

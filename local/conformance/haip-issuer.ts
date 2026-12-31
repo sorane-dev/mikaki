@@ -896,6 +896,11 @@ try {
   await writeFile(new URL('summary.json', directory), JSON.stringify(report, null, 2), {
     mode: 0o600,
   });
+  if (process.env.MIKAKI_HAIP_SUMMARY_PATH) {
+    await writeFile(process.env.MIKAKI_HAIP_SUMMARY_PATH, JSON.stringify(report, null, 2), {
+      mode: 0o600,
+    });
+  }
   console.log(`Private report: ${new URL('summary.json', directory).pathname}`);
   if (runs.some((run) => run.status !== 'FINISHED' || run.result !== 'PASSED'))
     process.exitCode = 1;

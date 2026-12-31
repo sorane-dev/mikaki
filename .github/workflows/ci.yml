@@ -60,6 +60,7 @@ jobs:
           node --test scripts/wallet-multipaz-checkout.test.ts
           npm run test:identity-trust-freshness
           npm run test:oidc-conformance-policy
+          npm run test:haip-conformance-policy
           npm run test:webauthn-fuzz
           node --test scripts/audit-email-bridge-schema.test.mjs
           npm run test:work-authority-packet
