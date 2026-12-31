@@ -131,7 +131,7 @@ For `backchannel-logout`, `127.0.0.1 suite-frontend` must resolve on the host, a
 The [HAIP conformance workflow](../../.github/workflows/haip-conformance.yml) runs three targets (`issuer-sd-jwt`, `issuer-mdoc`, and `wallet`) against the digest-pinned suite in [haip-suite.compose.yml](haip-suite.compose.yml) (port `9443`, `release-v5.3.1` rev `440eec8`) using a two-tier schedule:
 
 - **PR and `main` push (`smoke`)**: triggered only when identity/Worker/config/HAIP-conformance paths change. Runs 6 fast Issuer modules per format plus the host Wallet suite (`dc+sd-jwt` and `mso_mdoc`).
-- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 42 `--positive` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`) and the host Wallet suite (`11` official passes + `2` host-only silent rejections per format).
+- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 47 `--authorization-lifecycle` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`, including the 62-second expired authorization-code check) and the host Wallet suite (`11` official passes + `2` host-only silent rejections per format).
 
 The [HAIP baseline specification](haip-conformance-baseline.json) and [HAIP policy evaluator](haip-conformance-policy.ts) keep `OFFICIAL_PASSED` and `HOST_REJECTED_PENDING_SCREEN` strictly separate and fail on suite tag/revision mismatch, timeouts, non-zero FAILURE/ERROR/WARNING counts, missing/extra modules, or verdict drift. Unit tests run in ordinary CI via `npm run test:haip-conformance-policy`.
 
