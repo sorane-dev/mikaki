@@ -1079,13 +1079,28 @@ async fn authorize_route(
 
     let age_request = if let Some(raw) = parameters.get("claims") {
         if pushed.is_none() {
-            return authorization_error_response(redirect_uri, state, &issuer, "invalid_request");
+            if identity::claims_enabled(&context.env) {
+                return authorization_error_response(
+                    redirect_uri,
+                    state,
+                    &issuer,
+                    "invalid_request",
+                );
+            }
+            None
+        } else {
+            let Some(request) =
+                identity::age_request::parse(&context.env, raw, &parameters["scope"])
+            else {
+                return authorization_error_response(
+                    redirect_uri,
+                    state,
+                    &issuer,
+                    "invalid_request",
+                );
+            };
+            Some(request)
         }
-        let Some(request) = identity::age_request::parse(&context.env, raw, &parameters["scope"])
-        else {
-            return authorization_error_response(redirect_uri, state, &issuer, "invalid_request");
-        };
-        Some(request)
     } else {
         None
     };

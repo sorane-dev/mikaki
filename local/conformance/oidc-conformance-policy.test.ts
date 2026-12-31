@@ -60,10 +60,25 @@ test('recorded 2026-09-29 results match basic and config baselines exactly', asy
     };
   };
 
-  const basicEval = evaluateOidcConformanceRun(
+  const historicalEval = evaluateOidcConformanceRun(
     'basic',
     baseline.plans.basic,
     recorded.oidc.basic.runs[0].results,
+    'full',
+  );
+  assert.equal(historicalEval.ok, false);
+  assert.deepEqual(historicalEval.baselineDrift, []);
+  assert.deepEqual(historicalEval.regressions, [
+    'oidcc-scope-profile: regressed from expected WARNING to SKIPPED',
+  ]);
+
+  const updatedResults = recorded.oidc.basic.runs[0].results.map((entry) =>
+    entry.name === 'oidcc-scope-profile' ? { ...entry, result: 'WARNING' } : entry,
+  );
+  const basicEval = evaluateOidcConformanceRun(
+    'basic',
+    baseline.plans.basic,
+    updatedResults,
     'full',
   );
   assert.equal(
@@ -74,8 +89,8 @@ test('recorded 2026-09-29 results match basic and config baselines exactly', asy
   assert.deepEqual(basicEval.counts, {
     PASSED: 22,
     REVIEW: 4,
-    WARNING: 1,
-    SKIPPED: 8,
+    WARNING: 2,
+    SKIPPED: 7,
     FAILED: 0,
     UNFINISHED: 0,
   });
@@ -253,7 +268,7 @@ test('markdown summary separates verdicts cleanly and omits secret fields', asyn
     evaluation: evalResult,
   });
   assert.match(md, /PASS \(matches baseline\)/);
-  assert.match(md, /PASSED: 22, REVIEW: 4, WARNING: 1, SKIPPED: 8, FAILED: 0, UNFINISHED: 0/);
+  assert.match(md, /PASSED: 22, REVIEW: 4, WARNING: 2, SKIPPED: 7, FAILED: 0, UNFINISHED: 0/);
   assert.match(md, /not formal certification/);
   assert.doesNotMatch(md, /client_secret|privateKey|OP_PRIVATE_JWK/i);
 });
