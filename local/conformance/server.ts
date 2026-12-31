@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import init, * as wasm from '../../crates/browser-wasm/pkg/mikaki_browser_wasm.js';
 
@@ -11,11 +12,13 @@ await init({
     new URL('../../crates/browser-wasm/pkg/mikaki_browser_wasm_bg.wasm', import.meta.url),
   ),
 });
-const metadataDir = new URL('../../target/fido-metadata/', import.meta.url);
+const metadataDir =
+  process.env.FIDO_METADATA_DIR ??
+  fileURLToPath(new URL('../../target/fido-metadata', import.meta.url));
 const entries = readdirSync(metadataDir)
   .filter((n) => n.endsWith('.json'))
   .map((n) => {
-    const m = JSON.parse(readFileSync(new URL(n, metadataDir), 'utf8'));
+    const m = JSON.parse(readFileSync(join(metadataDir, n), 'utf8'));
     return {
       aaguid: m.aaguid
         ? Buffer.from(m.aaguid.replaceAll('-', ''), 'hex').toString('base64url')
@@ -33,10 +36,11 @@ if (!['native', 'wasm'].includes(target)) throw new Error('FIDO_TARGET must be n
 const port = Number(process.env.FIDO_PORT ?? 8080);
 const origin = `http://localhost:${port}`;
 const native = fileURLToPath(new URL('../../target/release/examples/conformance', import.meta.url));
-const mdsDir = new URL('../../target/fido-mds/', import.meta.url);
+const mdsDir =
+  process.env.FIDO_MDS_DIR ?? fileURLToPath(new URL('../../target/fido-mds', import.meta.url));
 let validBlobs = 0;
 for (const file of readdirSync(mdsDir).filter((n) => n.endsWith('.json'))) {
-  const input = JSON.parse(readFileSync(new URL(file, mdsDir), 'utf8'));
+  const input = JSON.parse(readFileSync(join(mdsDir, file), 'utf8'));
   input.now = Math.floor(Date.now() / 1000);
   input.profile = process.env.FIDO_MDS_PROFILE ?? 'mds3.1.1';
   try {
