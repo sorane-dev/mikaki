@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 let built = false;
@@ -8,15 +9,31 @@ export async function withRustHaipWallet(
   run: (keys: any, command: (value: unknown) => Promise<any>) => Promise<void>,
 ): Promise<void> {
   const cwd = new URL('../../..', import.meta.url).pathname;
+  const binary = `${cwd}/target/debug/examples/haip_wallet`;
   if (!built) {
-    execFileSync(
-      'cargo',
-      ['build', '-q', '-p', 'mikaki-identity', '--example', 'haip_wallet', '--locked', '--offline'],
-      { cwd, timeout: 60000 },
-    );
+    if (process.env.MIKAKI_HAIP_WALLET_PREBUILT === '1') {
+      if (!existsSync(binary)) {
+        throw new Error(`Prebuilt haip_wallet binary not found at ${binary}`);
+      }
+    } else {
+      execFileSync(
+        'cargo',
+        [
+          'build',
+          '-q',
+          '-p',
+          'mikaki-identity',
+          '--example',
+          'haip_wallet',
+          '--locked',
+          '--offline',
+        ],
+        { cwd, timeout: 60000 },
+      );
+    }
     built = true;
   }
-  const child = spawn(`${cwd}/target/debug/examples/haip_wallet`, [], {
+  const child = spawn(binary, [], {
     cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
   });

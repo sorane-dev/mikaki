@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 let built = false;
 type Request = { claims: any; jwt: string };
@@ -19,22 +21,37 @@ export async function withNativePresentationHttp(
     requests: Request[];
   }) => Promise<void>,
 ) {
-  const cwd = new URL('../../..', import.meta.url).pathname;
+  const cwd = fileURLToPath(new URL('../../..', import.meta.url));
+  const binary = join(
+    cwd,
+    'design',
+    'probes',
+    'native-identity-http',
+    'target',
+    'debug',
+    'oid4vp_transport',
+  );
   if (!built) {
-    execFileSync(
-      'cargo',
-      [
-        'build',
-        '-q',
-        '--manifest-path',
-        'design/probes/native-identity-http/Cargo.toml',
-        '--bin',
-        'oid4vp_transport',
-        '--locked',
-        '--offline',
-      ],
-      { cwd, timeout: 90000 },
-    );
+    if (process.env.MIKAKI_HAIP_WALLET_PREBUILT === '1') {
+      if (!existsSync(binary)) {
+        throw new Error(`Prebuilt oid4vp_transport binary not found at ${binary}`);
+      }
+    } else {
+      execFileSync(
+        'cargo',
+        [
+          'build',
+          '-q',
+          '--manifest-path',
+          'design/probes/native-identity-http/Cargo.toml',
+          '--bin',
+          'oid4vp_transport',
+          '--locked',
+          '--offline',
+        ],
+        { cwd, timeout: 90000 },
+      );
+    }
     built = true;
   }
   const directory = await mkdtemp(join(tmpdir(), 'mikaki-vp-https-'));
@@ -191,11 +208,7 @@ export async function withNativePresentationHttp(
   // Make the peer close an idle connection while the stdio adapter waits for input.
   server.keepAliveTimeout = 100;
   server.keepAliveTimeoutBuffer = 0;
-  const child = spawn(
-    `${cwd}/design/probes/native-identity-http/target/debug/oid4vp_transport`,
-    [],
-    { cwd, stdio: ['pipe', 'pipe', 'pipe'] },
-  );
+  const child = spawn(binary, [], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
   const closed = once(child, 'close');
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let errors = '';

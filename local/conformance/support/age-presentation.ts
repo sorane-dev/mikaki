@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { importJWK, jwtVerify } from 'jose';
 import type { JWK } from 'jose';
 import { decodeCbor, embedded, encodeCbor, field, verifyMdocIssuer } from './mdoc-test.ts';
@@ -31,6 +34,20 @@ export function agePresentationVectors(issued?: {
   holder_private_jwk: JWK;
   issuer_kid: string;
 }): AgeFixture {
+  const cwd = fileURLToPath(new URL('../../..', import.meta.url));
+  const execOpts = {
+    cwd,
+    encoding: 'utf8' as const,
+    maxBuffer: 100_000,
+    ...(issued ? { input: JSON.stringify(issued) } : {}),
+  };
+  if (process.env.MIKAKI_HAIP_WALLET_PREBUILT === '1') {
+    const binary = join(cwd, 'target', 'debug', 'examples', 'age_presentation_fixture');
+    if (!existsSync(binary)) {
+      throw new Error(`Prebuilt age_presentation_fixture binary not found at ${binary}`);
+    }
+    return JSON.parse(execFileSync(binary, issued ? ['--issued'] : [], execOpts));
+  }
   return JSON.parse(
     execFileSync(
       'cargo',
@@ -45,11 +62,7 @@ export function agePresentationVectors(issued?: {
         '--locked',
         ...(issued ? ['--', '--issued'] : []),
       ],
-      {
-        encoding: 'utf8',
-        maxBuffer: 100_000,
-        ...(issued ? { input: JSON.stringify(issued) } : {}),
-      },
+      execOpts,
     ),
   );
 }
