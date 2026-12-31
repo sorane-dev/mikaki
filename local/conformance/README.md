@@ -104,6 +104,28 @@ docker run --rm --network oidf-conformance_suite-net --add-host host.docker.inte
 
 Run the Back-Channel driver command above from the host after the fixture reports that it is listening. The suite's self-signed certificate is issued to `localhost`, not `suite-frontend`, so the Docker fixture disables Node certificate verification for this local process only. Do not use that setting outside the isolated conformance fixture. The `MIKAKI_BACKCHANNEL_TEST_ORIGIN` variable can override the notification receiver origin for another local suite topology. Verify the suite's notification result; an enqueued delivery alone does not prove receipt.
 
+## CI OpenID Connect conformance workflow
+
+The [OIDC conformance workflow](../../.github/workflows/oidc-conformance.yml) runs all five OIDF plans (`config`, `basic`, `rp-initiated-logout`, `backchannel-logout`, and `fapi2`) against the digest-pinned suite in [oidc-suite.compose.yml](oidc-suite.compose.yml) using a two-tier schedule:
+
+- **PR and `main` push (`smoke`)**: triggered only when OIDC/auth/WebAuthn/Worker/policy/conformance paths change. Runs fast automated `PASSED` subsets without the 30-second code-reuse sleep or the 300-second PAR expiry wait.
+- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs every module in all selected plans, including `REVIEW`/`WARNING`/`SKIPPED` modules and the 300-second expired-PAR check.
+
+The [baseline specification](oidc-conformance-baseline.json) and [policy evaluator](oidc-conformance-policy.ts) keep `PASSED`, `REVIEW`, `WARNING`, `SKIPPED`, `FAILED`, and `UNFINISHED` counts distinct. Any unfinished module, `FAILED` result, downgrade vs. expected verdict, missing/extra module, or baseline drift (such as a `WARNING` changing to `PASSED`) fails the run so the baseline must be updated intentionally. Unit tests run in ordinary CI via `npm run test:oidc-conformance-policy`.
+
+Local reproduction for a single plan after building the Worker bundle:
+
+```sh
+npm run generate:i18n
+npm run build:policy
+worker-build --release crates/worker
+docker compose -p mikaki-oidc-conformance -f local/conformance/oidc-suite.compose.yml up -d
+node local/conformance/run-oidc-conformance-ci.ts --plan basic --mode smoke --suite-url https://localhost:8443 --output-dir artifacts/oidc-conformance/basic
+docker compose -p mikaki-oidc-conformance -f local/conformance/oidc-suite.compose.yml down -v --remove-orphans
+```
+
+For `backchannel-logout`, `127.0.0.1 suite-frontend` must resolve on the host, and the orchestrator sets `NODE_TLS_REJECT_UNAUTHORIZED=0` strictly for the isolated fixture child process. CI uploads only sanitized `result.json` and `summary.md` reports (commit SHA, build/lock SHA-256 fingerprints, suite metadata, and verdict counts); private keys, passkeys, client secrets, and raw suite logs remain ignored under `local/generated/` and are never uploaded. Passing this workflow is isolated local-suite regression evidence, not formal OpenID Foundation certification or production-edge TLS verification.
+
 ## Managed restart and physical checks (2026-09-29)
 
 ```sh

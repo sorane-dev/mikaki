@@ -1,0 +1,218 @@
+name: oidc-conformance
+on:
+  pull_request:
+    paths:
+      - .github/workflows/oidc-conformance.yml
+      - crates/oidc/**
+      - crates/auth/**
+      - crates/webauthn/**
+      - crates/worker/src/**
+      - crates/worker/migrations/**
+      - crates/worker/wrangler.conformance.jsonc
+      - crates/worker/Cargo.toml
+      - config/**
+      - local/conformance/oidf-local-worker.ts
+      - local/conformance/run-passkey-oidf.ts
+      - local/conformance/run-oidc-conformance-ci.ts
+      - local/conformance/oidc-conformance-baseline.json
+      - local/conformance/oidc-conformance-policy.ts
+      - local/conformance/oidc-conformance-policy.test.ts
+      - local/conformance/oidc-suite.compose.yml
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/oidc-conformance.yml
+      - crates/oidc/**
+      - crates/auth/**
+      - crates/webauthn/**
+      - crates/worker/src/**
+      - crates/worker/migrations/**
+      - crates/worker/wrangler.conformance.jsonc
+      - crates/worker/Cargo.toml
+      - config/**
+      - local/conformance/oidf-local-worker.ts
+      - local/conformance/run-passkey-oidf.ts
+      - local/conformance/run-oidc-conformance-ci.ts
+      - local/conformance/oidc-conformance-baseline.json
+      - local/conformance/oidc-conformance-policy.ts
+      - local/conformance/oidc-conformance-policy.test.ts
+      - local/conformance/oidc-suite.compose.yml
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Run full plans or fast smoke subsets
+        type: choice
+        options:
+          - full
+          - smoke
+        default: full
+      plan:
+        description: Select one OIDC plan or all five plans
+        type: choice
+        options:
+          - all
+          - config
+          - basic
+          - rp-initiated-logout
+          - backchannel-logout
+          - fapi2
+        default: all
+permissions:
+  contents: read
+concurrency:
+  group: oidc-conformance-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: true
+      WRANGLER_SEND_METRICS: false
+      EVENT_NAME: ${{ github.event_name }}
+      INPUT_MODE: ${{ inputs.mode }}
+      INPUT_PLAN: ${{ inputs.plan }}
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+      plans: ${{ steps.resolve.outputs.plans }}
+      worker_artifact_id: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Resolve mode and plan matrix
+        id: resolve
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            mode="full"
+            plan="all"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            mode="${INPUT_MODE:-full}"
+            plan="${INPUT_PLAN:-all}"
+          else
+            mode="smoke"
+            plan="all"
+          fi
+          case "$mode" in
+            full|smoke) ;;
+            *) echo "Invalid mode: $mode" >&2; exit 2 ;;
+          esac
+          case "$plan" in
+            all) plans='["config","basic","rp-initiated-logout","backchannel-logout","fapi2"]' ;;
+            config|basic|rp-initiated-logout|backchannel-logout|fapi2) plans="[\"$plan\"]" ;;
+            *) echo "Invalid plan: $plan" >&2; exit 2 ;;
+          esac
+          printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
+          printf 'plans=%s\n' "$plans" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
+      - uses: ./.github/actions/setup-rust-cache
+      - uses: ./.github/actions/setup-cargo-tools
+        with:
+          profile: worker
+      - run: npm ci
+      - name: Validate OIDC conformance baseline and policy
+        run: npm run test:oidc-conformance-policy
+      - name: Build conformance Worker bundle
+        run: |
+          npm run generate:i18n
+          npm run build:policy
+          worker-build --release crates/worker
+      - id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oidc-conformance-worker-${{ github.run_attempt }}
+          path: |
+            crates/worker/build/
+            local/generated/worker-policy.json
+          if-no-files-found: error
+          retention-days: 1
+
+  conformance:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: true
+      WRANGLER_SEND_METRICS: false
+      OIDC_MODE: ${{ needs.build.outputs.mode }}
+      OIDC_PLAN: ${{ matrix.plan }}
+    strategy:
+      fail-fast: false
+      matrix:
+        plan: ${{ fromJson(needs.build.outputs.plans) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.worker_artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: .
+      - name: Verify downloaded conformance Worker bundle
+        run: |
+          test -f crates/worker/build/worker/shim.mjs && test -f crates/worker/build/index_bg.wasm && test -f local/generated/worker-policy.json
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: |
+          if [ -f /etc/apt/apt-mirrors.txt ]; then sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt; fi
+          npx playwright install --with-deps chromium
+      - name: Map suite-frontend loopback alias
+        run: |
+          if ! grep -qE '[[:space:]]suite-frontend([[:space:]]|$)' /etc/hosts; then
+            echo '127.0.0.1 suite-frontend' | sudo tee -a /etc/hosts >/dev/null
+          fi
+      - name: Start pinned OIDF conformance suite
+        run: docker compose -p mikaki-oidc-conformance -f local/conformance/oidc-suite.compose.yml up -d
+      - name: Run OIDC conformance plan against baseline
+        run: |
+          node local/conformance/run-oidc-conformance-ci.ts \
+            --plan "$OIDC_PLAN" \
+            --mode "$OIDC_MODE" \
+            --suite-url https://localhost:8443 \
+            --output-dir "artifacts/oidc-conformance/$OIDC_PLAN"
+      - name: Publish plan summary
+        if: always()
+        run: |
+          summary_file="artifacts/oidc-conformance/$OIDC_PLAN/summary.md"
+          if [ -f "$summary_file" ]; then
+            cat "$summary_file" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Stop pinned OIDF conformance suite
+        if: always()
+        run: docker compose -p mikaki-oidc-conformance -f local/conformance/oidc-suite.compose.yml down -v --remove-orphans
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: oidc-conformance-${{ matrix.plan }}-${{ github.run_attempt }}
+          path: artifacts/oidc-conformance/${{ matrix.plan }}/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  summary:
+    needs: [build, conformance]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BUILD_RESULT: ${{ needs.build.result }}
+      CONFORMANCE_RESULT: ${{ needs.conformance.result }}
+    steps:
+      - name: Require build and every selected conformance plan to succeed
+        run: |
+          set -euo pipefail
+          test "$BUILD_RESULT" = "success" || { echo "build: $BUILD_RESULT" >&2; exit 1; }
+          test "$CONFORMANCE_RESULT" = "success" || { echo "conformance: $CONFORMANCE_RESULT" >&2; exit 1; }
