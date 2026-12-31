@@ -2,14 +2,53 @@
 import { createPrivateKey, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { exportJWK, generateKeyPair, type JWK } from 'jose';
+
+export async function startDisposableCrlServer(): Promise<{
+  url: string;
+  setCrl: (der: Buffer) => void;
+  close: () => Promise<void>;
+}> {
+  let crlDer: Buffer | null = null;
+  const server = createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/iaca.crl' && crlDer !== null) {
+      res.writeHead(200, {
+        'Content-Type': 'application/pkix-crl',
+        'Cache-Control': 'no-store',
+        'Content-Length': String(crlDer.byteLength),
+      });
+      res.end(crlDer);
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '0.0.0.0', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    server.close();
+    throw new Error('Disposable CRL server failed to bind a TCP port');
+  }
+  return {
+    url: `http://host.docker.internal:${address.port}/iaca.crl`,
+    setCrl(der: Buffer) {
+      crlDer = der;
+    },
+    close() {
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
 
 export async function credentialPki(
   directory: URL,
   signer: JWK,
   fixtureCa?: JWK,
-  options: { criticalLeafBasicConstraints?: boolean } = {},
+  options: { criticalLeafBasicConstraints?: boolean; mdocCrlUri?: string } = {},
 ) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const run = promisify(execFile);
@@ -21,6 +60,8 @@ export async function credentialPki(
   );
   const certificates: Record<string, { chain: string[]; trust_anchors: string[] }> = {};
   const anchors: Record<string, string> = {};
+  let mdocCrlDer: Buffer = Buffer.alloc(0);
+  const mdocCrlUri = options.mdocCrlUri ?? 'https://disposable-credential.example/iaca.crl';
   for (const [format, prefix] of [
     ['sd_jwt', 'sd'],
     ['mdoc', 'mdoc'],
@@ -79,10 +120,7 @@ export async function credentialPki(
         'authorityKeyIdentifier=keyid:always',
         'issuerAltName=URI:https://disposable-credential.example/contact',
         ...(format === 'mdoc'
-          ? [
-              'extendedKeyUsage=critical,1.0.18013.5.1.2',
-              'crlDistributionPoints=URI:https://disposable-credential.example/iaca.crl',
-            ]
+          ? ['extendedKeyUsage=critical,1.0.18013.5.1.2', `crlDistributionPoints=URI:${mdocCrlUri}`]
           : []),
       ].join('\n') + '\n',
       { mode: 0o600 },
@@ -117,11 +155,57 @@ export async function credentialPki(
       '-out',
       path(`${prefix}-ca.der`),
     ]);
+    if (format === 'mdoc') {
+      await writeFile(path('mdoc-crl-index.txt'), '', { mode: 0o600 });
+      await writeFile(path('mdoc-crl-number'), '01\n', { mode: 0o600 });
+      await writeFile(
+        path('mdoc-crl.cnf'),
+        [
+          '[ca]',
+          'default_ca = ca_default',
+          '',
+          '[ca_default]',
+          `database = ${path('mdoc-crl-index.txt')}`,
+          `crlnumber = ${path('mdoc-crl-number')}`,
+          'default_md = sha256',
+          'default_crl_days = 7',
+          'crl_extensions = crl_ext',
+          '',
+          '[crl_ext]',
+          'authorityKeyIdentifier = keyid:always',
+          '',
+        ].join('\n'),
+        { mode: 0o600 },
+      );
+      await run('openssl', [
+        'ca',
+        '-batch',
+        '-config',
+        path('mdoc-crl.cnf'),
+        '-gencrl',
+        '-keyfile',
+        path(`${prefix}-ca.key`),
+        '-cert',
+        path(`${prefix}-ca.pem`),
+        '-out',
+        path('mdoc-iaca.crl.pem'),
+      ]);
+      await run('openssl', [
+        'crl',
+        '-in',
+        path('mdoc-iaca.crl.pem'),
+        '-outform',
+        'DER',
+        '-out',
+        path('mdoc-iaca.crl'),
+      ]);
+      mdocCrlDer = await readFile(path('mdoc-iaca.crl'));
+    }
     anchors[format] = await readFile(path(`${prefix}-ca.pem`), 'utf8');
     certificates[format] = {
       chain: [(await readFile(path(`${prefix}-signer.der`))).toString('base64')],
       trust_anchors: [(await readFile(path(`${prefix}-ca.der`))).toString('base64')],
     };
   }
-  return { certificates, anchors };
+  return { certificates, anchors, mdocCrlDer };
 }

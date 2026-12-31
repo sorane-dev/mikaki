@@ -33,7 +33,7 @@ function buildExpectedFullRun(planSpec: OidcBaseline['plans'][string]): OidcModu
 test('repository baseline file validates cleanly for all 5 OIDC plans', async () => {
   const baseline = await loadOidcBaseline();
   assert.equal(baseline.schemaVersion, 1);
-  assert.equal(baseline.suite.expectedVersion, '5.3.1');
+  assert.equal(baseline.suite.expectedVersion, '5.3.7');
   assert.deepEqual(Object.keys(baseline.plans).sort(), [
     'backchannel-logout',
     'basic',
@@ -262,8 +262,8 @@ test('markdown summary separates verdicts cleanly and omits secret fields', asyn
   const md = formatOidcConformanceSummaryMarkdown({
     generatedAt: '2026-12-31T00:00:00Z',
     sourceCommit: '0123456789abcdef',
-    suite: { version: '5.3.1', revision: '440eec8', tag: 'release-v5.3.1', build_time: null },
-    expectedSuiteVersion: '5.3.1',
+    suite: { version: '5.3.7', revision: '5390a91', tag: 'release-v5.3.7', build_time: null },
+    expectedSuiteVersion: '5.3.7',
     fingerprints: { 'crates/worker/build/index_bg.wasm': 'abc123' },
     evaluation: evalResult,
   });

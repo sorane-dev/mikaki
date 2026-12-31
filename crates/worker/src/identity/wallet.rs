@@ -934,11 +934,11 @@ pub async fn par(mut req: Request, ctx: RouteContext<()>) -> worker::Result<Resp
     };
     let (clients, client_policy) = clients(&ctx)?;
     let iss = issuer(&ctx)?;
-    if !clients
-        .iter()
-        .any(|c| c.client_id == request.client_id && c.redirect_uri == request.redirect_uri)
-    {
+    let Some(client) = clients.iter().find(|c| c.client_id == request.client_id) else {
         return error(400, "invalid_client");
+    };
+    if client.redirect_uri != request.redirect_uri {
+        return error(400, "invalid_request");
     }
     if invalid_request(&request, &iss) || req.headers().get("authorization")?.is_some() {
         return error(400, "invalid_request");

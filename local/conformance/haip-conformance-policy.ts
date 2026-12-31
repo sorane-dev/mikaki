@@ -1,6 +1,13 @@
 import { readFile } from 'node:fs/promises';
 
 export type HaipRunMode = 'full' | 'smoke';
+export type HaipIssuerNonPassResult = 'REVIEW' | 'WARNING' | 'SKIPPED';
+export type HaipIssuerExpectedResult = 'PASSED' | HaipIssuerNonPassResult;
+
+export interface HaipIssuerExpectedNonPassEntry {
+  result: HaipIssuerNonPassResult;
+  reason: string;
+}
 
 export interface HaipSuiteExpectation {
   expectedTag: string;
@@ -15,6 +22,7 @@ export interface HaipIssuerTargetSpec {
   displayName: string;
   fullFlag: string;
   expectedFullModules: string[];
+  expectedNonPassModules?: Record<string, HaipIssuerExpectedNonPassEntry>;
   smokeModules: string[];
 }
 
@@ -56,7 +64,7 @@ export interface HaipIssuerRunEntry {
   status: string;
   result: string | null;
   halted: string | null;
-  failures?: Array<{ condition: string; message: string }>;
+  failures?: Array<{ condition: string; message: string; severity?: string }>;
 }
 
 export interface HaipWalletModuleEntry {
@@ -87,6 +95,9 @@ export interface HaipWalletFormatSummary {
 
 export interface HaipIssuerCounts {
   PASSED: number;
+  REVIEW: number;
+  WARNING: number;
+  SKIPPED: number;
   FAILED: number;
   UNFINISHED: number;
 }
@@ -137,6 +148,13 @@ export interface HaipConformanceEvidence {
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'suite-frontend']);
 const DEFAULT_BASELINE_URL = new URL('./haip-conformance-baseline.json', import.meta.url);
+const NON_PASS_RESULTS = new Set<string>(['REVIEW', 'WARNING', 'SKIPPED']);
+const VERDICT_RANK: Record<HaipIssuerExpectedResult, number> = {
+  PASSED: 3,
+  REVIEW: 2,
+  WARNING: 1,
+  SKIPPED: 0,
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -188,11 +206,47 @@ function validateTargetSpec(targetKey: string, raw: unknown): HaipTargetSpec {
       `targets.${targetKey}.expectedFullModules`,
     );
     const fullSet = new Set(expectedFullModules);
+    const expectedNonPassModules: Record<string, HaipIssuerExpectedNonPassEntry> = {};
+    if (raw.expectedNonPassModules !== undefined) {
+      if (!isRecord(raw.expectedNonPassModules)) {
+        throw new Error(
+          `Invalid HAIP baseline: targets.${targetKey}.expectedNonPassModules must be an object`,
+        );
+      }
+      for (const [name, entry] of Object.entries(raw.expectedNonPassModules)) {
+        assertNonEmptyString(name, `targets.${targetKey}.expectedNonPassModules key`);
+        if (!fullSet.has(name)) {
+          throw new Error(
+            `Invalid HAIP baseline: targets.${targetKey}.expectedNonPassModules references unknown module "${name}"`,
+          );
+        }
+        if (!isRecord(entry)) {
+          throw new Error(
+            `Invalid HAIP baseline: targets.${targetKey}.expectedNonPassModules.${name} must be an object`,
+          );
+        }
+        if (typeof entry.result !== 'string' || !NON_PASS_RESULTS.has(entry.result)) {
+          throw new Error(
+            `Invalid HAIP baseline: targets.${targetKey}.expectedNonPassModules.${name}.result must be REVIEW, WARNING, or SKIPPED`,
+          );
+        }
+        const reason = assertNonEmptyString(
+          entry.reason,
+          `targets.${targetKey}.expectedNonPassModules.${name}.reason`,
+        );
+        expectedNonPassModules[name] = { result: entry.result as HaipIssuerNonPassResult, reason };
+      }
+    }
     const smokeModules = assertUniqueStrings(raw.smokeModules, `targets.${targetKey}.smokeModules`);
     for (const name of smokeModules) {
       if (!fullSet.has(name)) {
         throw new Error(
           `Invalid HAIP baseline: targets.${targetKey}.smokeModules includes "${name}" outside expectedFullModules`,
+        );
+      }
+      if (name in expectedNonPassModules) {
+        throw new Error(
+          `Invalid HAIP baseline: targets.${targetKey}.smokeModules includes non-PASSED module "${name}"`,
         );
       }
     }
@@ -203,6 +257,7 @@ function validateTargetSpec(targetKey: string, raw: unknown): HaipTargetSpec {
       displayName,
       fullFlag,
       expectedFullModules,
+      expectedNonPassModules,
       smokeModules,
     };
   }
@@ -379,10 +434,18 @@ export function evaluateHaipIssuerRun(
     throw new Error(`No HAIP issuer module results recorded for target "${targetKey}"`);
   }
 
-  const counts: HaipIssuerCounts = { PASSED: 0, FAILED: 0, UNFINISHED: 0 };
+  const counts: HaipIssuerCounts = {
+    PASSED: 0,
+    REVIEW: 0,
+    WARNING: 0,
+    SKIPPED: 0,
+    FAILED: 0,
+    UNFINISHED: 0,
+  };
   const regressions: string[] = [];
   const baselineDrift: string[] = [];
   const seen = new Set<string>();
+  const nonPassMap = spec.expectedNonPassModules ?? {};
 
   checkSuiteMatch(suiteInfo, expectedSuite, baselineDrift, targetKey);
 
@@ -406,15 +469,41 @@ export function evaluateHaipIssuerRun(
       continue;
     }
 
-    if (run.result !== 'PASSED' || (run.failures && run.failures.length > 0)) {
+    const expectedResult: HaipIssuerExpectedResult =
+      mode === 'smoke' ? 'PASSED' : (nonPassMap[run.module]?.result ?? 'PASSED');
+    const actualResult = run.result;
+    const hasHardFailure = (run.failures ?? []).some((entry) =>
+      entry.severity ? entry.severity === 'FAILURE' : expectedResult === 'PASSED',
+    );
+    const hasAnyFailureEntry = (run.failures ?? []).length > 0;
+
+    if (
+      !actualResult ||
+      !(actualResult in VERDICT_RANK) ||
+      hasHardFailure ||
+      (expectedResult === 'PASSED' && hasAnyFailureEntry)
+    ) {
       counts.FAILED++;
       regressions.push(
-        `${run.module}: result=${run.result ?? 'null'} failures=${run.failures?.length ?? 0}`,
+        `${run.module}: result=${actualResult ?? 'null'} failures=${run.failures?.length ?? 0}`,
       );
       continue;
     }
 
-    counts.PASSED++;
+    const typedActual = actualResult as HaipIssuerExpectedResult;
+    counts[typedActual]++;
+
+    if (typedActual !== expectedResult) {
+      if (VERDICT_RANK[typedActual] < VERDICT_RANK[expectedResult]) {
+        regressions.push(
+          `${run.module}: regressed from expected ${expectedResult} to ${typedActual}`,
+        );
+      } else {
+        baselineDrift.push(
+          `${run.module}: changed from expected ${expectedResult} to ${typedActual} (update baseline intentionally)`,
+        );
+      }
+    }
   }
 
   const expectedList = mode === 'smoke' ? spec.smokeModules : spec.expectedFullModules;
@@ -590,7 +679,7 @@ export function formatHaipConformanceSummaryMarkdown(evidence: HaipConformanceEv
   const statusLabel = evaluation.ok ? 'PASS (matches baseline)' : 'FAIL';
   const countText =
     evaluation.role === 'issuer'
-      ? `PASSED: ${evaluation.counts.PASSED}, FAILED: ${evaluation.counts.FAILED}, UNFINISHED: ${evaluation.counts.UNFINISHED}`
+      ? `PASSED: ${evaluation.counts.PASSED}, REVIEW: ${evaluation.counts.REVIEW}, WARNING: ${evaluation.counts.WARNING}, SKIPPED: ${evaluation.counts.SKIPPED}, FAILED: ${evaluation.counts.FAILED}, UNFINISHED: ${evaluation.counts.UNFINISHED}`
       : `OFFICIAL_PASSED: ${evaluation.counts.OFFICIAL_PASSED}, HOST_REJECTED_PENDING_SCREEN: ${evaluation.counts.HOST_REJECTED_PENDING_SCREEN}, FAILED: ${evaluation.counts.FAILED}, UNFINISHED: ${evaluation.counts.UNFINISHED}`;
 
   const lines: string[] = [

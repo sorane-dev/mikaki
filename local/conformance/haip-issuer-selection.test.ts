@@ -18,6 +18,19 @@ test('legacy --positive retains its old selection mode and both-format default',
   assert.deepEqual(resolveOfficialHaipFormats(selection.formats), ['sd_jwt_vc', 'mdoc']);
 });
 
+test('--full-plan selects full-plan mode and cannot be combined with --module', () => {
+  const selection = parseHaipIssuerSelection(['--full-plan', '--format=sd_jwt_vc']);
+  assert.deepEqual(selection, {
+    legacyFlags: ['--full-plan'],
+    moduleNames: [],
+    formats: ['sd_jwt_vc'],
+  });
+  assert.throws(
+    () => parseHaipIssuerSelection(['--full-plan', '--module=oid4vci-1_0-issuer-happy-flow']),
+    /cannot be combined/,
+  );
+});
+
 test('targeted modules are validated and preserve official plan ordering', () => {
   const selection = parseHaipIssuerSelection([
     '--module=oid4vci-1_0-issuer-case-b',
