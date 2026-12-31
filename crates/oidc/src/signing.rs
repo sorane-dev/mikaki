@@ -234,6 +234,55 @@ impl UserInfoSigningInput {
         expires_at: u64,
         linked: &serde_json::Value,
     ) -> Result<Self, InvalidIdTokenClaims> {
+        Self::new_with_claim(
+            algorithm,
+            kid,
+            issuer,
+            subject,
+            audience,
+            issued_at,
+            expires_at,
+            "mikaki_linked_document",
+            linked,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_verified_claims(
+        algorithm: &'static str,
+        kid: &str,
+        issuer: &str,
+        subject: &str,
+        audience: &str,
+        issued_at: u64,
+        expires_at: u64,
+        verified_claims: &serde_json::Value,
+    ) -> Result<Self, InvalidIdTokenClaims> {
+        Self::new_with_claim(
+            algorithm,
+            kid,
+            issuer,
+            subject,
+            audience,
+            issued_at,
+            expires_at,
+            "verified_claims",
+            verified_claims,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_with_claim(
+        algorithm: &'static str,
+        kid: &str,
+        issuer: &str,
+        subject: &str,
+        audience: &str,
+        issued_at: u64,
+        expires_at: u64,
+        claim_name: &'static str,
+        claim_value: &serde_json::Value,
+    ) -> Result<Self, InvalidIdTokenClaims> {
         if !["ES256", "RS256"].contains(&algorithm)
             || kid.is_empty()
             || kid.len() > 128
@@ -247,7 +296,7 @@ impl UserInfoSigningInput {
             || issued_at == 0
             || expires_at <= issued_at
             || expires_at - issued_at > 300
-            || !linked.is_object()
+            || !claim_value.is_object()
         {
             return Err(InvalidIdTokenClaims);
         }
@@ -257,11 +306,15 @@ impl UserInfoSigningInput {
             typ: "JWT",
         })
         .map_err(|_| InvalidIdTokenClaims)?;
-        let claims = serde_json::to_vec(
-            &serde_json::json!({"iss":issuer,"sub":subject,"aud":audience,
-            "iat":issued_at,"exp":expires_at,"mikaki_linked_document":linked}),
-        )
-        .map_err(|_| InvalidIdTokenClaims)?;
+        let mut payload = serde_json::Map::new();
+        payload.insert("iss".into(), serde_json::json!(issuer));
+        payload.insert("sub".into(), serde_json::json!(subject));
+        payload.insert("aud".into(), serde_json::json!(audience));
+        payload.insert("iat".into(), serde_json::json!(issued_at));
+        payload.insert("exp".into(), serde_json::json!(expires_at));
+        payload.insert(claim_name.into(), claim_value.clone());
+        let claims = serde_json::to_vec(&serde_json::Value::Object(payload))
+            .map_err(|_| InvalidIdTokenClaims)?;
         if claims.len() > 8192 {
             return Err(InvalidIdTokenClaims);
         }
@@ -1206,5 +1259,69 @@ mod tests {
         key.verifying_key()
             .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature)
             .unwrap();
+    }
+
+    #[test]
+    fn userinfo_verified_claims_signing_input_isolates_claim_envelope() {
+        let vc = serde_json::json!({
+            "verification": {
+                "trust_framework": "https://mikaki.org/trust-framework/ic-document-pa/v1",
+                "time": "2026-12-31T12:00:00Z"
+            },
+            "claims": { "age_over_18": true }
+        });
+        let input = UserInfoSigningInput::new_verified_claims(
+            "ES256",
+            "op-1",
+            "https://issuer.example",
+            "sub-1",
+            "rp-1",
+            100,
+            400,
+            &vc,
+        )
+        .unwrap();
+        let token = input.finish(&[0u8; 64]).unwrap();
+        let parts: Vec<_> = token.split('.').collect();
+        let header: serde_json::Value =
+            serde_json::from_slice(&B64.decode(parts[0]).unwrap()).unwrap();
+        let claims: serde_json::Value =
+            serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+        assert_eq!(
+            header,
+            serde_json::json!({"alg":"ES256","kid":"op-1","typ":"JWT"})
+        );
+        assert_eq!(claims["iss"], "https://issuer.example");
+        assert_eq!(claims["sub"], "sub-1");
+        assert_eq!(claims["aud"], "rp-1");
+        assert_eq!(claims["verified_claims"], vc);
+        assert!(claims.get("mikaki_linked_document").is_none());
+
+        assert!(
+            UserInfoSigningInput::new_verified_claims(
+                "ES256",
+                "op-1",
+                "https://issuer.example",
+                "sub-1",
+                "rp-1",
+                100,
+                401,
+                &vc,
+            )
+            .is_err()
+        );
+        assert!(
+            UserInfoSigningInput::new_verified_claims(
+                "ES256",
+                "op-1",
+                "https://issuer.example",
+                "sub-1",
+                "rp-1",
+                100,
+                400,
+                &serde_json::json!("not-an-object"),
+            )
+            .is_err()
+        );
     }
 }
