@@ -20,5 +20,7 @@ build:
     llms_txt: true
     feed: false
     okf_bundle: false
+  security:
+    csp_profile: strict
   quality:
     lang_mixing: false
