@@ -15,20 +15,21 @@ import {
 } from './haip-conformance-policy.ts';
 
 const suiteInfo: HaipSuiteServerInfo = {
-  version: '5.3.1',
-  tag: 'release-v5.3.1',
-  revision: '440eec8',
+  version: '5.3.7',
+  tag: 'release-v5.3.7',
+  revision: '5390a91',
   build_time: null,
 };
 
 function makeIssuerRuns(spec: HaipIssuerTargetSpec, mode: 'full' | 'smoke'): HaipIssuerRunEntry[] {
   const modules = mode === 'smoke' ? spec.smokeModules : spec.expectedFullModules;
+  const nonPass = spec.expectedNonPassModules ?? {};
   return modules.map((module, i) => ({
     format: spec.format,
     module,
     id: `run-${i}`,
     status: 'FINISHED',
-    result: 'PASSED',
+    result: mode === 'smoke' ? 'PASSED' : (nonPass[module]?.result ?? 'PASSED'),
     halted: null,
     failures: [],
   }));
@@ -83,10 +84,10 @@ test('HAIP baseline file validates cleanly for all 3 targets', async () => {
   const sdJwt = baseline.targets['issuer-sd-jwt'] as HaipIssuerTargetSpec;
   const mdoc = baseline.targets['issuer-mdoc'] as HaipIssuerTargetSpec;
   const wallet = baseline.targets.wallet as HaipWalletTargetSpec;
-  assert.equal(sdJwt.fullFlag, '--authorization-lifecycle');
-  assert.equal(mdoc.fullFlag, '--authorization-lifecycle');
-  assert.equal(sdJwt.expectedFullModules.length, 47);
-  assert.equal(mdoc.expectedFullModules.length, 47);
+  assert.equal(sdJwt.fullFlag, '--full-plan');
+  assert.equal(mdoc.fullFlag, '--full-plan');
+  assert.equal(sdJwt.expectedFullModules.length, 61);
+  assert.equal(mdoc.expectedFullModules.length, 61);
   assert.equal(wallet.expectedOfficialPassModules.length, 11);
   assert.equal(wallet.expectedHostRejectionModules.length, 2);
 });
@@ -104,7 +105,24 @@ test('issuer full and smoke evaluations pass on matching baseline and reject reg
     'full',
   );
   assert.equal(fullOk.ok, true);
-  assert.deepEqual(fullOk.counts, { PASSED: 47, FAILED: 0, UNFINISHED: 0 });
+  assert.deepEqual(fullOk.counts, {
+    PASSED: 56,
+    REVIEW: 2,
+    WARNING: 0,
+    SKIPPED: 3,
+    FAILED: 0,
+    UNFINISHED: 0,
+  });
+
+  const issuerMd = formatHaipConformanceSummaryMarkdown({
+    generatedAt: '2026-12-31T00:00:00Z',
+    sourceCommit: '0123456789abcdef',
+    suite: suiteInfo,
+    expectedSuite: baseline.suite,
+    fingerprints: {},
+    evaluation: fullOk,
+  });
+  assert.match(issuerMd, /PASSED: 56, REVIEW: 2, WARNING: 0, SKIPPED: 3, FAILED: 0, UNFINISHED: 0/);
 
   const smokeOk = evaluateHaipIssuerRun(
     'issuer-sd-jwt',
@@ -115,7 +133,44 @@ test('issuer full and smoke evaluations pass on matching baseline and reject reg
     'smoke',
   );
   assert.equal(smokeOk.ok, true);
-  assert.deepEqual(smokeOk.counts, { PASSED: 6, FAILED: 0, UNFINISHED: 0 });
+  assert.deepEqual(smokeOk.counts, {
+    PASSED: 6,
+    REVIEW: 0,
+    WARNING: 0,
+    SKIPPED: 0,
+    FAILED: 0,
+    UNFINISHED: 0,
+  });
+
+  const downgradeRuns = makeIssuerRuns(sdJwt, 'full').map((r) =>
+    r.module === 'oid4vci-1_0-issuer-happy-flow' ? { ...r, result: 'WARNING' } : r,
+  );
+  const downgradeEval = evaluateHaipIssuerRun(
+    'issuer-sd-jwt',
+    sdJwt,
+    suiteInfo,
+    baseline.suite,
+    downgradeRuns,
+    'full',
+  );
+  assert.equal(downgradeEval.ok, false);
+  assert.ok(
+    downgradeEval.regressions.some((msg) => msg.includes('regressed from expected PASSED')),
+  );
+
+  const upgradeRuns = makeIssuerRuns(sdJwt, 'full').map((r) =>
+    r.module === 'oid4vci-1_0-issuer-batch-issuance' ? { ...r, result: 'PASSED' } : r,
+  );
+  const upgradeEval = evaluateHaipIssuerRun(
+    'issuer-sd-jwt',
+    sdJwt,
+    suiteInfo,
+    baseline.suite,
+    upgradeRuns,
+    'full',
+  );
+  assert.equal(upgradeEval.ok, false);
+  assert.ok(upgradeEval.baselineDrift.some((msg) => msg.includes('changed from expected SKIPPED')));
 
   const timeoutRuns = makeIssuerRuns(sdJwt, 'smoke').map((r, i) =>
     i === 0 ? { ...r, status: 'INTERRUPTED', result: 'FAILED', halted: 'Timeout' } : r,
@@ -199,6 +254,18 @@ test('baseline validation and CLI parser reject invalid inputs', async () => {
   const badSmoke = structuredClone(baseline);
   (badSmoke.targets['issuer-sd-jwt'] as HaipIssuerTargetSpec).smokeModules.push('unknown-module');
   assert.throws(() => validateHaipBaseline(badSmoke), /outside expectedFullModules/);
+
+  const nonPassSmoke = structuredClone(baseline);
+  (nonPassSmoke.targets['issuer-sd-jwt'] as HaipIssuerTargetSpec).smokeModules.push(
+    'oid4vci-1_0-issuer-batch-issuance',
+  );
+  assert.throws(() => validateHaipBaseline(nonPassSmoke), /includes non-PASSED module/);
+
+  const unknownNonPass = structuredClone(baseline);
+  (unknownNonPass.targets['issuer-sd-jwt'] as HaipIssuerTargetSpec).expectedNonPassModules![
+    'missing-module'
+  ] = { result: 'SKIPPED', reason: 'test' };
+  assert.throws(() => validateHaipBaseline(unknownNonPass), /references unknown module/);
 
   const parsed = resolveHaipCliArgs(
     ['--target', 'wallet', '--mode', 'smoke', '--suite-url', 'https://127.0.0.1:9443/'],

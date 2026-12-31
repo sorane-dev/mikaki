@@ -128,12 +128,12 @@ For `backchannel-logout`, `127.0.0.1 suite-frontend` must resolve on the host, a
 
 ## CI HAIP (OID4VCI / OID4VP) conformance workflow
 
-The [HAIP conformance workflow](../../.github/workflows/haip-conformance.yml) runs three targets (`issuer-sd-jwt`, `issuer-mdoc`, and `wallet`) against the digest-pinned suite in [haip-suite.compose.yml](haip-suite.compose.yml) (port `9443`, `release-v5.3.1` rev `440eec8`) using a two-tier schedule:
+The [HAIP conformance workflow](../../.github/workflows/haip-conformance.yml) runs three OIDF targets (`issuer-sd-jwt`, `issuer-mdoc`, and `wallet`) against the digest-pinned suite in [haip-suite.compose.yml](haip-suite.compose.yml) (port `9443`, `release-v5.3.7` rev `5390a91`) plus the pinned `eudi-dev` interoperability job using a two-tier schedule:
 
-- **PR and `main` push (`smoke`)**: triggered only when identity/Worker/config/HAIP-conformance paths change. Runs 6 fast Issuer modules per format plus the host Wallet suite (`dc+sd-jwt` and `mso_mdoc`).
-- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 47 `--authorization-lifecycle` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`, including the 62-second expired authorization-code check) and the host Wallet suite (`11` official passes + `2` host-only silent rejections per format).
+- **PR and `main` push (`smoke`)**: triggered only when identity/Worker/config/HAIP-conformance paths change. Runs 6 fast Issuer modules per format, the host Wallet suite (`dc+sd-jwt` and `mso_mdoc`), and `eudi-interop`.
+- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 61 `--full-plan` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`, installing Chromium for `REVIEW` error-page screenshots), the host Wallet suite (`11` official passes + `2` host-only silent rejections per format), and `eudi-interop`.
 
-The [HAIP baseline specification](haip-conformance-baseline.json) and [HAIP policy evaluator](haip-conformance-policy.ts) keep `OFFICIAL_PASSED` and `HOST_REJECTED_PENDING_SCREEN` strictly separate and fail on suite tag/revision mismatch, timeouts, non-zero FAILURE/ERROR/WARNING counts, missing/extra modules, or verdict drift. Unit tests run in ordinary CI via `npm run test:haip-conformance-policy`.
+The [HAIP baseline specification](haip-conformance-baseline.json) and [HAIP policy evaluator](haip-conformance-policy.ts) keep Issuer `PASSED`, `REVIEW`, `WARNING`, `SKIPPED`, `FAILED`, and `UNFINISHED` counts and Wallet `OFFICIAL_PASSED` / `HOST_REJECTED_PENDING_SCREEN` counts strictly separate, and fail on suite tag/revision mismatch, timeouts, non-zero FAILURE/ERROR counts, missing/extra modules, or verdict drift. Unit tests run in ordinary CI via `npm run test:haip-conformance-policy`.
 
 Local reproduction for a single target after building the Worker bundle (and `cargo build -p mikaki-identity --example haip_wallet --locked` for `wallet`):
 

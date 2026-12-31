@@ -1,11 +1,11 @@
-// Opt-in adapter to the unmodified, isolated OIDF v5.3.1 HAIP Wallet suite.
+// Opt-in adapter to the unmodified, isolated OIDF v5.3.7 HAIP Wallet suite.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { request } from 'node:https';
 import { exportJWK, generateKeyPair } from 'jose';
 import { readerPki } from './reader-pki.ts';
-const revision = '440eec8bac7b12b7389d7ca9cbc459b53507a443';
+const revision = '5390a9158ef7b34a3e623e705e2101d11bd43d9c';
 const planName = 'oid4vp-1final-wallet-haip-test-plan';
 const modules = [
   'oid4vp-1final-wallet-request-uri-method-post',
@@ -109,7 +109,7 @@ export async function withOfficialWalletSuite(
   }) => Promise<void>,
 ) {
   const server = await api('/api/server');
-  assert.equal(server.tag, 'release-v5.3.1');
+  assert.equal(server.tag, 'release-v5.3.7');
   assert.equal(server.revision, revision.slice(0, 7));
   const definition = (await api('/api/plan/available')).find((p: any) => p.planName === planName);
   for (const module of [...modules, ...rejectionModules])

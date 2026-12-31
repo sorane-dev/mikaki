@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "suite": {
-    "expectedTag": "release-v5.3.1",
-    "expectedRevision": "440eec8",
-    "image": "registry.gitlab.com/openid/conformance-suite@sha256:69495f453a920c262f66e5e72abd12501c33e05ce88051cddf300c00621a4d70"
+    "expectedTag": "release-v5.3.7",
+    "expectedRevision": "5390a91",
+    "image": "registry.gitlab.com/openid/conformance-suite@sha256:3cd41969bc11b874619c7750988c4ace7ec9d8b9dc985c2533a63aeaf62dd713"
   },
   "targets": {
     "issuer-sd-jwt": {
@@ -11,12 +11,15 @@
       "format": "sd_jwt_vc",
       "planName": "oid4vci-1_0-issuer-haip-test-plan",
       "displayName": "HAIP Issuer (SD-JWT VC)",
-      "fullFlag": "--authorization-lifecycle",
+      "fullFlag": "--full-plan",
       "expectedFullModules": [
         "oid4vci-1_0-issuer-metadata-test",
+        "oid4vci-1_0-issuer-metadata-test-signed",
         "oid4vci-1_0-issuer-happy-flow",
         "oid4vci-1_0-issuer-happy-flow-additional-requests",
         "oid4vci-1_0-issuer-happy-flow-multiple-clients",
+        "oid4vci-1_0-issuer-happy-flow-skip-notification",
+        "oid4vci-1_0-issuer-batch-issuance",
         "oid4vci-1_0-issuer-fail-invalid-nonce",
         "oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature",
         "oid4vci-1_0-issuer-fail-invalid-key-attestation-signature",
@@ -32,6 +35,8 @@
         "oid4vci-1_0-issuer-fail-on-access-token-in-query",
         "oid4vci-1_0-issuer-fail-unsupported-encryption-algorithm",
         "fapi2-security-profile-final-discovery-end-point-verification",
+        "fapi2-security-profile-final-happy-flow",
+        "fapi2-security-profile-final-user-rejects-authentication",
         "fapi2-security-profile-final-ensure-authorization-request-without-state-success",
         "fapi2-security-profile-final-access-token-type-header-case-sensitivity",
         "fapi2-security-profile-final-check-dpop-proof-nbf-exp",
@@ -42,25 +47,56 @@
         "fapi2-security-profile-final-ensure-token-endpoint-fails-with-mismatched-dpop-jkt",
         "fapi2-security-profile-final-ensure-dpopproof-at-par-endpoint-binding-success",
         "fapi2-security-profile-final-ensure-dpop-auth-code-binding-success",
+        "fapi2-security-profile-final-ensure-different-state-inside-and-outside-request-object",
         "fapi2-security-profile-final-ensure-authorization-request-with-long-state",
+        "fapi2-security-profile-final-state-only-outside-request-object-not-used",
+        "fapi2-security-profile-final-ensure-request-object-without-redirect-uri-fails",
+        "fapi2-security-profile-final-plain-fapi-tolerate-unregistered-redirect-uri",
+        "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails",
+        "fapi2-security-profile-final-ensure-redirect-uri-in-authorization-request",
+        "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
+        "fapi2-security-profile-final-ensure-response-type-token-fails",
+        "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
+        "fapi2-security-profile-final-ensure-holder-of-key-required",
         "fapi2-security-profile-final-ensure-authorization-code-is-bound-to-client",
         "fapi2-security-profile-final-attempt-reuse-authorization-code-after-one-second",
+        "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code",
         "fapi2-security-profile-final-dpop-negative-tests",
+        "fapi2-security-profile-final-refresh-token",
+        "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds",
         "fapi2-security-profile-final-par-attempt-reuse-request_uri",
         "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri",
+        "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client",
         "fapi2-security-profile-final-par-authorization-request-containing-request_uri-form-param",
         "fapi2-security-profile-final-par-attempt-invalid-http-method",
         "fapi2-security-profile-final-par-ensure-pkce-required",
         "fapi2-security-profile-final-ensure-pkce-code-verifier-required",
         "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
         "fapi2-security-profile-final-par-plain-pkce-rejected",
-        "fapi2-security-profile-final-par-without-duplicate-parameters",
-        "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
-        "fapi2-security-profile-final-ensure-response-type-token-fails",
-        "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
-        "fapi2-security-profile-final-ensure-holder-of-key-required",
-        "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code"
+        "fapi2-security-profile-final-par-without-duplicate-parameters"
       ],
+      "expectedNonPassModules": {
+        "oid4vci-1_0-issuer-metadata-test-signed": {
+          "result": "SKIPPED",
+          "reason": "Credential issuer metadata is unsigned in this HAIP profile."
+        },
+        "oid4vci-1_0-issuer-batch-issuance": {
+          "result": "SKIPPED",
+          "reason": "Single-key issuance profile does not advertise batch_credential_issuance."
+        },
+        "fapi2-security-profile-final-refresh-token": {
+          "result": "SKIPPED",
+          "reason": "Refresh tokens are not issued by this HAIP profile."
+        },
+        "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded direct-authorization-without-PAR error response screenshot."
+        },
+        "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded cross-client PAR error page screenshot."
+        }
+      },
       "smokeModules": [
         "oid4vci-1_0-issuer-metadata-test",
         "oid4vci-1_0-issuer-happy-flow",
@@ -75,12 +111,15 @@
       "format": "mdoc",
       "planName": "oid4vci-1_0-issuer-haip-test-plan",
       "displayName": "HAIP Issuer (mdoc)",
-      "fullFlag": "--authorization-lifecycle",
+      "fullFlag": "--full-plan",
       "expectedFullModules": [
         "oid4vci-1_0-issuer-metadata-test",
+        "oid4vci-1_0-issuer-metadata-test-signed",
         "oid4vci-1_0-issuer-happy-flow",
         "oid4vci-1_0-issuer-happy-flow-additional-requests",
         "oid4vci-1_0-issuer-happy-flow-multiple-clients",
+        "oid4vci-1_0-issuer-happy-flow-skip-notification",
+        "oid4vci-1_0-issuer-batch-issuance",
         "oid4vci-1_0-issuer-fail-invalid-nonce",
         "oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature",
         "oid4vci-1_0-issuer-fail-invalid-key-attestation-signature",
@@ -96,6 +135,8 @@
         "oid4vci-1_0-issuer-fail-on-access-token-in-query",
         "oid4vci-1_0-issuer-fail-unsupported-encryption-algorithm",
         "fapi2-security-profile-final-discovery-end-point-verification",
+        "fapi2-security-profile-final-happy-flow",
+        "fapi2-security-profile-final-user-rejects-authentication",
         "fapi2-security-profile-final-ensure-authorization-request-without-state-success",
         "fapi2-security-profile-final-access-token-type-header-case-sensitivity",
         "fapi2-security-profile-final-check-dpop-proof-nbf-exp",
@@ -106,25 +147,56 @@
         "fapi2-security-profile-final-ensure-token-endpoint-fails-with-mismatched-dpop-jkt",
         "fapi2-security-profile-final-ensure-dpopproof-at-par-endpoint-binding-success",
         "fapi2-security-profile-final-ensure-dpop-auth-code-binding-success",
+        "fapi2-security-profile-final-ensure-different-state-inside-and-outside-request-object",
         "fapi2-security-profile-final-ensure-authorization-request-with-long-state",
+        "fapi2-security-profile-final-state-only-outside-request-object-not-used",
+        "fapi2-security-profile-final-ensure-request-object-without-redirect-uri-fails",
+        "fapi2-security-profile-final-plain-fapi-tolerate-unregistered-redirect-uri",
+        "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails",
+        "fapi2-security-profile-final-ensure-redirect-uri-in-authorization-request",
+        "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
+        "fapi2-security-profile-final-ensure-response-type-token-fails",
+        "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
+        "fapi2-security-profile-final-ensure-holder-of-key-required",
         "fapi2-security-profile-final-ensure-authorization-code-is-bound-to-client",
         "fapi2-security-profile-final-attempt-reuse-authorization-code-after-one-second",
+        "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code",
         "fapi2-security-profile-final-dpop-negative-tests",
+        "fapi2-security-profile-final-refresh-token",
+        "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds",
         "fapi2-security-profile-final-par-attempt-reuse-request_uri",
         "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri",
+        "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client",
         "fapi2-security-profile-final-par-authorization-request-containing-request_uri-form-param",
         "fapi2-security-profile-final-par-attempt-invalid-http-method",
         "fapi2-security-profile-final-par-ensure-pkce-required",
         "fapi2-security-profile-final-ensure-pkce-code-verifier-required",
         "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
         "fapi2-security-profile-final-par-plain-pkce-rejected",
-        "fapi2-security-profile-final-par-without-duplicate-parameters",
-        "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
-        "fapi2-security-profile-final-ensure-response-type-token-fails",
-        "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
-        "fapi2-security-profile-final-ensure-holder-of-key-required",
-        "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code"
+        "fapi2-security-profile-final-par-without-duplicate-parameters"
       ],
+      "expectedNonPassModules": {
+        "oid4vci-1_0-issuer-metadata-test-signed": {
+          "result": "SKIPPED",
+          "reason": "Credential issuer metadata is unsigned in this HAIP profile."
+        },
+        "oid4vci-1_0-issuer-batch-issuance": {
+          "result": "SKIPPED",
+          "reason": "Single-key issuance profile does not advertise batch_credential_issuance."
+        },
+        "fapi2-security-profile-final-refresh-token": {
+          "result": "SKIPPED",
+          "reason": "Refresh tokens are not issued by this HAIP profile."
+        },
+        "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded direct-authorization-without-PAR error response screenshot."
+        },
+        "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client": {
+          "result": "REVIEW",
+          "reason": "Requires manual inspection of uploaded cross-client PAR error page screenshot."
+        }
+      },
       "smokeModules": [
         "oid4vci-1_0-issuer-metadata-test",
         "oid4vci-1_0-issuer-happy-flow",

@@ -222,6 +222,9 @@ jobs:
             chmod +x "$bin"
           done
       - run: npm ci
+      - name: Install Playwright Chromium for HAIP Issuer REVIEW modules
+        if: needs.build.outputs.mode == 'full' && startsWith(matrix.target, 'issuer-')
+        run: npx playwright install --with-deps chromium
       - name: Start pinned OIDF HAIP conformance suite
         run: docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compose.yml up -d
       - name: Run HAIP conformance target against baseline
