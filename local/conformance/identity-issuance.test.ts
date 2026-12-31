@@ -1894,8 +1894,102 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
     const keyset = await worker.fetch(`${issuer}/jwks`);
     assert.equal(keyset.status, 200);
     assert.equal(((await keyset.json()) as any).keys[0].d, undefined);
-    // Exercise PAR and DPoP independently of the opt-in upstream SDK test.
     await DB.prepare("UPDATE account_security SET epoch=1 WHERE account_id='owner'").run();
+    // Exercise link_only intake (ADR 0020): no holder_jwk, no poll_secret, link-only approval.
+    assert.equal(
+      (
+        await post('/identity/intake', {
+          evidence: f.makeMnc(),
+          mode: 'link_only',
+          holder_jwk: holder,
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await post('/identity/intake', { evidence: f.makeMnc(), mode: 'unsupported' })).status,
+      400,
+    );
+    const linkOnlyRes = await post('/identity/intake', {
+      evidence: f.makeMnc(),
+      mode: 'link_only',
+    });
+    assert.equal(linkOnlyRes.status, 200);
+    const linkOnly = (await linkOnlyRes.json()) as {
+      transaction_id: string;
+      mode: string;
+      approval_url: string;
+      expires_in: number;
+      poll_secret?: string;
+      holder_thumbprint?: string;
+    };
+    assert.equal(linkOnly.mode, 'link_only');
+    assert.equal(linkOnly.poll_secret, undefined);
+    assert.equal(linkOnly.holder_thumbprint, undefined);
+    assert.equal(linkOnly.expires_in, 600);
+    const linkOnlyPageRes = await worker.fetch(linkOnly.approval_url, {
+      headers: { Cookie: '__Host-op-sso=owner-cookie' },
+    });
+    assert.equal(linkOnlyPageRes.status, 200);
+    const linkOnlyHtml = await linkOnlyPageRes.text();
+    assert.ok(!linkOnlyHtml.includes('value=approve'));
+    assert.ok(!linkOnlyHtml.includes('端末鍵'));
+    const linkOnlyCsrf = linkOnlyHtml.match(/name=csrf value='([^']+)'/)![1];
+    assert.equal(
+      (
+        await worker.fetch(`${root}/identity/approve`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Origin: root,
+            Cookie: '__Host-op-sso=owner-cookie',
+          },
+          body: new URLSearchParams({
+            tx: linkOnly.transaction_id,
+            csrf: linkOnlyCsrf,
+            decision: 'approve',
+          }).toString(),
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await worker.fetch(`${root}/identity/approve`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Origin: root,
+            Cookie: '__Host-op-sso=owner-cookie',
+          },
+          body: new URLSearchParams({
+            tx: linkOnly.transaction_id,
+            csrf: linkOnlyCsrf,
+            decision: 'link',
+          }).toString(),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await post('/identity/poll', {
+          transaction_id: linkOnly.transaction_id,
+          poll_secret: secret(),
+        })
+      ).status,
+      404,
+    );
+    const docsRes = await worker.fetch(`${root}/identity/documents`, {
+      headers: { Cookie: '__Host-op-sso=owner-cookie' },
+    });
+    assert.equal(docsRes.status, 200);
+    assert.ok(
+      ((await docsRes.json()) as { documents: Array<{ document_id: string }> }).documents.some(
+        (d) => d.document_id === linkOnly.transaction_id,
+      ),
+    );
+    // Exercise PAR and DPoP independently of the opt-in upstream SDK test.
     const parDocument = await start(f.makeMnc());
     await approve(parDocument, 'link');
     const verifier = secret();

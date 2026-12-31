@@ -38,7 +38,7 @@ fn time(f: &Fixture) -> u64 {
 }
 fn setup(f: &Fixture) -> (Certificate, Vec<Certificate>) {
     (
-        verify_inner(f.sod, DG1).unwrap(),
+        verify_inner(f.sod, DG1, None).unwrap(),
         vec![parse_certificate(f.root).unwrap()],
     )
 }

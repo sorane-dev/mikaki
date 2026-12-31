@@ -242,3 +242,198 @@ fn malformed_noncanonical_trailing_and_oversized_evidence_is_rejected() {
     });
     assert_eq!(verify(&unsupported, DG1).state, State::Unsupported);
 }
+#[test]
+fn sod_verifies_dg11_hash_and_rejects_tampered_or_unlisted_dg11() {
+    use der::asn1::{BitString, UtcTime};
+    use p256::ecdsa::{Signature as P256Sig, SigningKey, signature::hazmat::PrehashSigner as _};
+    use x509_cert::{
+        ext::Extension,
+        name::Name,
+        serial_number::SerialNumber,
+        spki::SubjectPublicKeyInfoOwned,
+        time::{Time, Validity},
+    };
+
+    let dg11 = super::super::tests::sample_dg11();
+    // Deterministic test P-256 key (not a production key).
+    let signing_key = SigningKey::from_bytes(&[0x11u8; 32].into()).unwrap();
+    let pub_sec1 = signing_key.verifying_key().to_sec1_point(false);
+
+    let sha256_alg = AlgorithmIdentifier {
+        oid: ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1"),
+        parameters: None,
+    };
+    let ecdsa_sha256_alg = AlgorithmIdentifier {
+        oid: ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.2"),
+        parameters: None,
+    };
+    let ec_spki = SubjectPublicKeyInfoOwned {
+        algorithm: AlgorithmIdentifier {
+            oid: ObjectIdentifier::new_unwrap("1.2.840.10045.2.1"),
+            parameters: Some(
+                Any::encode_from(&ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7")).unwrap(),
+            ),
+        },
+        subject_public_key: BitString::from_bytes(pub_sec1.as_bytes()).unwrap(),
+    };
+
+    #[derive(Sequence)]
+    struct TestTbs {
+        #[asn1(context_specific = "0", tag_mode = "EXPLICIT")]
+        version: u8,
+        serial_number: SerialNumber,
+        signature: AlgorithmIdentifier,
+        issuer: Name,
+        validity: Validity,
+        subject: Name,
+        subject_public_key_info: SubjectPublicKeyInfoOwned,
+        #[asn1(context_specific = "3", tag_mode = "EXPLICIT")]
+        extensions: Vec<Extension>,
+    }
+    #[derive(Sequence)]
+    struct TestCert {
+        tbs: TestTbs,
+        signature_algorithm: AlgorithmIdentifier,
+        signature: BitString,
+    }
+    let name: Name = "CN=Test DS,C=UTO".parse().unwrap();
+    let bc = BasicConstraints {
+        ca: false,
+        path_len_constraint: None,
+    };
+    let ku = KeyUsage(x509_cert::ext::pkix::KeyUsages::DigitalSignature.into());
+    let tbs = TestTbs {
+        version: 2, // v3
+        serial_number: SerialNumber::new(&[1]).unwrap(),
+        signature: ecdsa_sha256_alg.clone(),
+        issuer: name.clone(),
+        validity: Validity::new(
+            Time::UtcTime(
+                UtcTime::from_unix_duration(std::time::Duration::from_secs(1_700_000_000)).unwrap(),
+            ),
+            Time::UtcTime(
+                UtcTime::from_unix_duration(std::time::Duration::from_secs(1_900_000_000)).unwrap(),
+            ),
+        ),
+        subject: name.clone(),
+        subject_public_key_info: ec_spki,
+        extensions: vec![
+            Extension {
+                extn_id: ObjectIdentifier::new_unwrap("2.5.29.19"),
+                critical: true,
+                extn_value: OctetString::new(bc.to_der().unwrap()).unwrap(),
+            },
+            Extension {
+                extn_id: ObjectIdentifier::new_unwrap("2.5.29.15"),
+                critical: true,
+                extn_value: OctetString::new(ku.to_der().unwrap()).unwrap(),
+            },
+        ],
+    };
+    let tbs_der = tbs.to_der().unwrap();
+    let cert_sig: P256Sig = signing_key.sign_prehash(&Sha256::digest(&tbs_der)).unwrap();
+    let cert_der = TestCert {
+        tbs,
+        signature_algorithm: ecdsa_sha256_alg.clone(),
+        signature: BitString::from_bytes(cert_sig.to_der().as_bytes()).unwrap(),
+    }
+    .to_der()
+    .unwrap();
+    let cert = Certificate::from_der(&cert_der).unwrap();
+
+    let lds = Lds {
+        version: 0,
+        algorithm: sha256_alg.clone(),
+        hashes: vec![
+            GroupHash {
+                number: 1,
+                hash: OctetString::new(Sha256::digest(DG1).to_vec()).unwrap(),
+            },
+            GroupHash {
+                number: 2,
+                hash: OctetString::new(vec![0xaa; 32]).unwrap(),
+            },
+            GroupHash {
+                number: 11,
+                hash: OctetString::new(Sha256::digest(&dg11).to_vec()).unwrap(),
+            },
+        ],
+        version_info: None,
+    };
+    let lds_der = lds.to_der().unwrap();
+    let econtent_oid = ObjectIdentifier::new_unwrap("2.23.136.1.1.1");
+    let attrs = SetOfVec::try_from(vec![
+        Attribute {
+            oid: ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.3"),
+            values: SetOfVec::try_from(vec![Any::encode_from(&econtent_oid).unwrap()]).unwrap(),
+        },
+        Attribute {
+            oid: ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.4"),
+            values: SetOfVec::try_from(vec![
+                Any::encode_from(&OctetString::new(Sha256::digest(&lds_der).to_vec()).unwrap())
+                    .unwrap(),
+            ])
+            .unwrap(),
+        },
+    ])
+    .unwrap();
+    let attrs_der = attrs.to_der().unwrap();
+    let sig: P256Sig = signing_key
+        .sign_prehash(&Sha256::digest(&attrs_der))
+        .unwrap();
+    let sid = IssuerSerial {
+        issuer: name,
+        serial: SerialNumber::new(&[1]).unwrap(),
+    };
+    let signed_data = SignedData {
+        version: 3,
+        digest_algorithms: SetOfVec::try_from(vec![sha256_alg.clone()]).unwrap(),
+        encapsulated: EncapsulatedContent {
+            content_type: econtent_oid,
+            content: Some(OctetString::new(lds_der).unwrap()),
+        },
+        certificates: Some(SetOfVec::try_from(vec![Any::encode_from(&cert).unwrap()]).unwrap()),
+        crls: None,
+        signers: SetOfVec::try_from(vec![Signer {
+            version: 1,
+            sid: Any::encode_from(&sid).unwrap(),
+            digest: sha256_alg,
+            attributes: Some(attrs),
+            algorithm: ecdsa_sha256_alg,
+            signature: OctetString::new(sig.to_der().as_bytes()).unwrap(),
+            unsigned_attributes: None,
+        }])
+        .unwrap(),
+    };
+    let content_info = ContentInfo {
+        content_type: ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.2"),
+        content: Any::encode_from(&signed_data).unwrap(),
+    };
+    let sod = wrap(&content_info.to_der().unwrap());
+
+    // Valid DG1 + DG11 passes structural/signature verification with checked_data_groups=[1, 11].
+    let ok = verify_with_dg11(&sod, DG1, Some(&dg11));
+    assert_eq!(ok.state, State::Consistent);
+    assert_eq!(ok.checked_data_groups, vec![1, 11]);
+    assert_eq!(ok.issuer_trust, "unknown_issuer");
+
+    // DG1-only fallback on the same SOD reports checked_data_groups=[1].
+    let fallback = verify_with_dg11(&sod, DG1, None);
+    assert_eq!(fallback.state, State::Consistent);
+    assert_eq!(fallback.checked_data_groups, vec![1]);
+
+    // Tampered DG11 fails hash verification.
+    let mut tampered = dg11.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    assert_eq!(
+        verify_with_dg11(&sod, DG1, Some(&tampered)).state,
+        State::Invalid
+    );
+
+    // Supplying DG11 against a SOD that omits group 11 fails closed.
+    assert_eq!(
+        verify_with_dg11(RSA, DG1, Some(&dg11)).state,
+        State::Invalid
+    );
+}

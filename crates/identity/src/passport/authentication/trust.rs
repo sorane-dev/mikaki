@@ -427,7 +427,7 @@ pub(in crate::passport) fn test_verified_fixture() -> crate::passport::VerifiedD
     let time = CertificateList::from_der(&crl)
         .map(|c: CertificateList| c.tbs_cert_list.this_update.to_unix_duration().as_secs() + 1)
         .unwrap();
-    let cert = verify_inner(sod, dg1).unwrap();
+    let cert = verify_inner(sod, dg1, None).unwrap();
     let (revocation, end) = evaluate(&cert, &[root], &[crl], time).unwrap();
     let mut report = Report::new(State::Consistent);
     report.issuer_trust = "csca_verified";
@@ -437,6 +437,7 @@ pub(in crate::passport) fn test_verified_fixture() -> crate::passport::VerifiedD
     crate::passport::authorize(
         report,
         Some(crate::passport::mrz::claims(dg1).unwrap()),
+        false,
         time,
     )
     .unwrap()

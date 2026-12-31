@@ -310,6 +310,10 @@ async fn json_body<T: serde::de::DeserializeOwned>(
     let body = Zeroizing::new(read_bounded_body(req, max).await?);
     Ok(serde_json::from_slice(body.as_bytes()).ok())
 }
+pub(super) const LINK_ONLY_HOLDER: &str = r#"{"mode":"link_only"}"#;
+pub(super) fn is_link_only(raw: &str) -> bool {
+    raw == LINK_ONLY_HOLDER
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Intake {
@@ -317,6 +321,8 @@ struct Intake {
     holder_jwk: Option<PublicJwk>,
     holder_jwks: Option<Vec<PublicJwk>>,
     credential_configuration_id: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
 }
 pub async fn intake(mut req: Request, ctx: RouteContext<()>) -> worker::Result<Response> {
     if !enabled(&ctx) {
@@ -337,6 +343,38 @@ pub async fn intake(mut req: Request, ctx: RouteContext<()>) -> worker::Result<R
     let Some(body) = json_body::<Intake>(&mut req, 48 * 1024).await? else {
         return error(400, "invalid_request");
     };
+    let link_only = match (
+        body.mode.as_deref(),
+        body.holder_jwk.as_ref(),
+        body.holder_jwks.as_ref(),
+        body.credential_configuration_id.as_ref(),
+    ) {
+        (Some("link_only"), None, None, None) => true,
+        (Some(_), _, _, _) => return error(400, "invalid_request"),
+        (None, _, _, _) => false,
+    };
+    if link_only {
+        let Ok(document) = verify(&body.evidence, &trust, now()?) else {
+            return error(422, "document_verification_failed");
+        };
+        let tx = random()?;
+        let db = ctx.env.d1("DB")?;
+        db.prepare("DELETE FROM identity_transaction WHERE expires_at<=unixepoch() AND NOT EXISTS(SELECT 1 FROM identity_document d WHERE d.document_id=identity_transaction.tx_id)").run().await?;
+        db.prepare("DELETE FROM identity_nonce WHERE expires_at<=unixepoch()")
+            .run()
+            .await?;
+        let result=db.prepare("INSERT INTO identity_transaction(tx_id,poll_hash,holder_json,document_json,policy_hash,created_at,expires_at,state) SELECT ?1,?1,?2,?3,?4,unixepoch(),unixepoch()+600,'pending' WHERE (SELECT count(*) FROM identity_transaction WHERE state='pending' AND expires_at>unixepoch())<10000")
+            .bind(&[js(&tx),js(LINK_ONLY_HOLDER),js(&serde_json::to_string(&document)?),js(&policy_hash)])?.run().await?;
+        if result.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+            return error(429, "slow_down");
+        }
+        let root = issuer(&ctx)?
+            .trim_end_matches("/identity/issuer")
+            .to_string();
+        return response(
+            json!({"transaction_id":tx,"mode":"link_only","approval_url":format!("{root}/identity/approve?tx={tx}"),"expires_in":600}),
+        );
+    }
     let (holder_json, holders) = match (
         body.holder_jwk,
         body.holder_jwks,
@@ -441,54 +479,67 @@ pub async fn approve_get(req: Request, ctx: RouteContext<()>) -> worker::Result<
         .ok_or_else(server_error)?;
     let document: VerifiedDocument =
         serde_json::from_str(&row.document_json).map_err(|_| server_error())?;
-    let (holders, batch) = intake_holders(&row.holder_json)?;
-    let issuance_notice = if let Some(batch) = &batch {
-        if !age_batch_enabled(&ctx)? || batch.claims_json != claim_profile(&ctx)?.to_json() {
-            return error(403, "document_revalidation_required");
-        }
-        let format = if batch.credential_configuration_id == mdoc::CONFIGURATION {
-            "mdoc"
-        } else {
-            "SD-JWT"
-        };
-        let profile = batch.validate().map_err(|_| server_error())?;
-        let claims = profile
-            .metadata(None)
-            .as_array()
-            .ok_or_else(server_error)?
-            .iter()
-            .filter_map(|c| c["display"][0]["name"].as_str())
-            .collect::<Vec<_>>()
-            .join("、");
-        format!(
-            "年齢専用の証明書を{}件、形式{}、属性{}で発行します。各証明書には別の端末鍵を使い、この承認で一度だけまとめて受け取れます。",
-            holders.len(),
-            format,
-            claims
-        )
-    } else {
-        "証明書を1件発行します。".into()
-    };
-    let thumbprints = holders
-        .iter()
-        .map(PublicJwk::thumbprint)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| server_error())?
-        .join(", ");
     let a = &document.attributes;
     let escape = crate::i18n::html_escape;
-    let html = format!(
-        "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>身分証の紐付け</title><main><h1>このアカウントに身分証の属性を紐付けます</h1><p>発行者の署名を検証しました。カードの現在の所持、顔の一致、現在の免許状態は確認していません。免許証は交付時の記載情報を対象とし、署名の対象外である変更記録を含めません。政府発行の証明書ではなく、Mikakiの属性証明書をこの端末の鍵に発行します。</p><p>端末に表示された鍵の識別子と一致することを確認してください。</p><dl><dt>アカウント</dt><dd>{}</dd><dt>氏名</dt><dd>{}</dd><dt>住所</dt><dd>{}</dd><dt>生年月日</dt><dd>{}</dd><dt>カード種別</dt><dd>{:?}</dd><dt>端末鍵</dt><dd>{}</dd></dl><p>本籍・写真・暗証番号・個人番号は保存しません。属性は削除するまで保存され、再発行には24時間以内の読取が必要です。今回の証明書は最長5分で失効します。</p><p>{}</p><form method=post action=/identity/approve><input type=hidden name=tx value='{}'><input type=hidden name=csrf value='{}'><button name=decision value=approve>紐付けとこの端末への発行を許可</button><button name=decision value=link>属性のみ紐付ける</button><button name=decision value=deny>拒否</button></form></main></html>",
-        escape(&owner.account_id),
-        escape(&a.name),
-        escape(&a.address),
-        escape(&a.birth_date),
-        a.document_type,
-        escape(&thumbprints),
-        escape(&issuance_notice),
-        tx,
-        csrf
-    );
+    let html = if is_link_only(&row.holder_json) {
+        format!(
+            "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>身分証の紐付け</title><main><h1>このアカウントに身分証の属性を紐付けます</h1><p>発行者の署名を検証しました。カードの現在の所持、顔の一致、現在の免許状態は確認していません。免許証は交付時の記載情報を対象とし、署名の対象外である変更記録を含めません。Walletへの証明書発行は行いません。</p><dl><dt>アカウント</dt><dd>{}</dd><dt>氏名</dt><dd>{}</dd><dt>住所</dt><dd>{}</dd><dt>生年月日</dt><dd>{}</dd><dt>カード種別</dt><dd>{:?}</dd></dl><p>本籍・写真・暗証番号・個人番号は保存しません。属性は削除するまで保存され、再発行には24時間以内の読取が必要です。</p><form method=post action=/identity/approve><input type=hidden name=tx value='{}'><input type=hidden name=csrf value='{}'><button name=decision value=link>属性をアカウントに紐付ける</button><button name=decision value=deny>拒否</button></form></main></html>",
+            escape(&owner.account_id),
+            escape(&a.name),
+            escape(&a.address),
+            escape(&a.birth_date),
+            a.document_type,
+            tx,
+            csrf
+        )
+    } else {
+        let (holders, batch) = intake_holders(&row.holder_json)?;
+        let issuance_notice = if let Some(batch) = &batch {
+            if !age_batch_enabled(&ctx)? || batch.claims_json != claim_profile(&ctx)?.to_json() {
+                return error(403, "document_revalidation_required");
+            }
+            let format = if batch.credential_configuration_id == mdoc::CONFIGURATION {
+                "mdoc"
+            } else {
+                "SD-JWT"
+            };
+            let profile = batch.validate().map_err(|_| server_error())?;
+            let claims = profile
+                .metadata(None)
+                .as_array()
+                .ok_or_else(server_error)?
+                .iter()
+                .filter_map(|c| c["display"][0]["name"].as_str())
+                .collect::<Vec<_>>()
+                .join("、");
+            format!(
+                "年齢専用の証明書を{}件、形式{}、属性{}で発行します。各証明書には別の端末鍵を使い、この承認で一度だけまとめて受け取れます。",
+                holders.len(),
+                format,
+                claims
+            )
+        } else {
+            "証明書を1件発行します。".into()
+        };
+        let thumbprints = holders
+            .iter()
+            .map(PublicJwk::thumbprint)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| server_error())?
+            .join(", ");
+        format!(
+            "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>身分証の紐付け</title><main><h1>このアカウントに身分証の属性を紐付けます</h1><p>発行者の署名を検証しました。カードの現在の所持、顔の一致、現在の免許状態は確認していません。免許証は交付時の記載情報を対象とし、署名の対象外である変更記録を含めません。政府発行の証明書ではなく、Mikakiの属性証明書をこの端末の鍵に発行します。</p><p>端末に表示された鍵の識別子と一致することを確認してください。</p><dl><dt>アカウント</dt><dd>{}</dd><dt>氏名</dt><dd>{}</dd><dt>住所</dt><dd>{}</dd><dt>生年月日</dt><dd>{}</dd><dt>カード種別</dt><dd>{:?}</dd><dt>端末鍵</dt><dd>{}</dd></dl><p>本籍・写真・暗証番号・個人番号は保存しません。属性は削除するまで保存され、再発行には24時間以内の読取が必要です。今回の証明書は最長5分で失効します。</p><p>{}</p><form method=post action=/identity/approve><input type=hidden name=tx value='{}'><input type=hidden name=csrf value='{}'><button name=decision value=approve>紐付けとこの端末への発行を許可</button><button name=decision value=link>属性のみ紐付ける</button><button name=decision value=deny>拒否</button></form></main></html>",
+            escape(&owner.account_id),
+            escape(&a.name),
+            escape(&a.address),
+            escape(&a.birth_date),
+            a.document_type,
+            escape(&thumbprints),
+            escape(&issuance_notice),
+            tx,
+            csrf
+        )
+    };
     Response::builder()
         .with_header("Cache-Control", "no-store")?
         .with_header("Referrer-Policy", "no-referrer")?
@@ -568,12 +619,18 @@ pub async fn approve_post(mut req: Request, ctx: RouteContext<()>) -> worker::Re
         return error(409, "transaction_unavailable");
     };
     let holder_json = snapshot["holder_json"].as_str().ok_or_else(server_error)?;
-    let (_, batch) = intake_holders(holder_json)?;
-    if batch.as_ref().is_some_and(|b| {
-        b.claims_json != claim_profile(&ctx).map(|p| p.to_json()).unwrap_or_default()
-    }) || (batch.is_some() && !age_batch_enabled(&ctx)?)
-    {
-        return error(403, "document_revalidation_required");
+    if is_link_only(holder_json) {
+        if body.decision == "approve" {
+            return error(400, "invalid_request");
+        }
+    } else {
+        let (_, batch) = intake_holders(holder_json)?;
+        if batch.as_ref().is_some_and(|b| {
+            b.claims_json != claim_profile(&ctx).map(|p| p.to_json()).unwrap_or_default()
+        }) || (batch.is_some() && !age_batch_enabled(&ctx)?)
+        {
+            return error(403, "document_revalidation_required");
+        }
     }
     let r=db.prepare("UPDATE identity_transaction SET state=?1,csrf_hash=NULL,poll_hash=CASE WHEN ?7='link' THEN tx_id ELSE poll_hash END WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND holder_json=?8")
         .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_hash),js(&body.decision),js(holder_json)])?.run().await?;
@@ -614,6 +671,9 @@ pub async fn poll(mut req: Request, ctx: RouteContext<()>) -> worker::Result<Res
     let Some(row) = row else {
         return error(404, "transaction_unavailable");
     };
+    if is_link_only(&row.holder_json) {
+        return error(404, "transaction_unavailable");
+    }
     if row.state == "pending" {
         return response(json!({"state":"pending","interval":3}));
     }

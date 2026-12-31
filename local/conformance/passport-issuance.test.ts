@@ -897,6 +897,79 @@ test('passport issuer gates real trust, owner consent, one-use grants and atomic
       ).status,
       404,
     );
+
+    // ADR 0020 link_only passport intake rejects mixed holder_jwk and unknown modes.
+    assert.equal(
+      (
+        await post('/identity/passport/intake', {
+          evidence,
+          mode: 'link_only',
+          holder_jwk: holderJwk,
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await post('/identity/passport/intake', { evidence, mode: 'unsupported' })).status,
+      400,
+    );
+    const linkOnlyTx = secret();
+    await DB.prepare(
+      "INSERT INTO identity_passport_transaction(tx_id,poll_hash,holder_json,projection_json,evidence_hash,policy_hash,created_at,expires_at,evidence_until,state,haip) VALUES(?1,?1,?2,?3,?4,?5,unixepoch(),unixepoch()+600,unixepoch()+600,'pending',0)",
+    )
+      .bind(
+        linkOnlyTx,
+        JSON.stringify({ mode: 'link_only' }),
+        JSON.stringify({
+          ...projection,
+          birth_date_full: '1969-08-06',
+          full_name_dg11: 'ERIKSSON ANNA MARIA',
+        }),
+        hash(JSON.stringify(evidence)),
+        policy,
+      )
+      .run();
+    const linkOnlyPage = await worker.fetch(`${root}/identity/passport/approve?tx=${linkOnlyTx}`, {
+      headers: { Cookie: '__Host-op-sso=passport-other-cookie' },
+    });
+    assert.equal(linkOnlyPage.status, 401);
+    await DB.prepare("UPDATE account_security SET epoch=1 WHERE account_id='passport-owner'").run();
+    const linkOnlyView = await worker.fetch(`${root}/identity/passport/approve?tx=${linkOnlyTx}`, {
+      headers: { Cookie: '__Host-op-sso=passport-cookie' },
+    });
+    assert.equal(linkOnlyView.status, 200);
+    const linkOnlyHtml = await linkOnlyView.text();
+    assert.ok(linkOnlyHtml.includes('1969-08-06'));
+    assert.ok(linkOnlyHtml.includes('生年月日（DG11検証済み）'));
+    assert.ok(!linkOnlyHtml.includes('Wallet鍵の識別子'));
+    const linkOnlyCsrf = linkOnlyHtml.match(/name=csrf value='([^']+)'/)![1];
+    assert.equal(
+      (
+        await worker.fetch(`${root}/identity/passport/approve`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            Origin: root,
+            Cookie: '__Host-op-sso=passport-cookie',
+          },
+          body: new URLSearchParams({
+            tx: linkOnlyTx,
+            csrf: linkOnlyCsrf,
+            decision: 'approve',
+          }).toString(),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await post('/identity/passport/poll', {
+          transaction_id: linkOnlyTx,
+          poll_secret: secret(),
+        })
+      ).status,
+      404,
+    );
   } finally {
     await harness.close();
   }

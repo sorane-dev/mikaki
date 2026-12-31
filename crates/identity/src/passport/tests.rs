@@ -111,7 +111,7 @@ fn report(revocation: &'static str) -> Report {
 }
 #[test]
 fn strict_result_requires_every_check_together_and_cannot_be_built_from_partial_success() {
-    let result = authorize(report("good"), Some(mrz::claims(DG1).unwrap()), NOW).unwrap();
+    let result = authorize(report("good"), Some(mrz::claims(DG1).unwrap()), false, NOW).unwrap();
     assert_eq!(result.claims().birth_date_mrz, "690806");
     assert_eq!(result.evidence_valid_until(), NOW + 60);
     for state in [
@@ -123,36 +123,157 @@ fn strict_result_requires_every_check_together_and_cannot_be_built_from_partial_
         "not_checked",
     ] {
         assert!(matches!(
-            authorize(report(state), Some(mrz::claims(DG1).unwrap()), NOW),
+            authorize(report(state), Some(mrz::claims(DG1).unwrap()), false, NOW),
             Err(VerificationError::RevocationUnknown)
         ));
     }
     assert!(matches!(
-        authorize(report("revoked"), Some(mrz::claims(DG1).unwrap()), NOW),
+        authorize(
+            report("revoked"),
+            Some(mrz::claims(DG1).unwrap()),
+            false,
+            NOW
+        ),
         Err(VerificationError::Revoked)
     ));
     let mut invalid = report("good");
     invalid.checked_data_groups = vec![1, 2];
     assert!(matches!(
-        authorize(invalid, Some(mrz::claims(DG1).unwrap()), NOW),
+        authorize(invalid, Some(mrz::claims(DG1).unwrap()), false, NOW),
+        Err(VerificationError::InvalidEvidence)
+    ));
+    // checked_data_groups must match whether DG11 was supplied.
+    assert!(matches!(
+        authorize(report("good"), Some(mrz::claims(DG1).unwrap()), true, NOW),
         Err(VerificationError::InvalidEvidence)
     ));
     let mut expired = report("good");
     expired.valid_until = Some(NOW);
     assert!(matches!(
-        authorize(expired, Some(mrz::claims(DG1).unwrap()), NOW),
+        authorize(expired, Some(mrz::claims(DG1).unwrap()), false, NOW),
         Err(VerificationError::InvalidTime)
     ));
     let mut future = report("good");
     future.checked_at = Some(NOW + 1);
     assert!(matches!(
-        authorize(future, Some(mrz::claims(DG1).unwrap()), NOW),
+        authorize(future, Some(mrz::claims(DG1).unwrap()), false, NOW),
         Err(VerificationError::InvalidTime)
     ));
     assert!(matches!(
-        authorize(report("good"), None, NOW),
+        authorize(report("good"), None, false, NOW),
         Err(VerificationError::InvalidEvidence)
     ));
+}
+#[test]
+fn dg1_only_verified_result_omits_age_predicate_and_dg11_fields() {
+    let result = authorize(report("good"), Some(mrz::claims(DG1).unwrap()), false, NOW).unwrap();
+    assert_eq!(result.age_over(18, NOW), None);
+    let wire = serde_json::to_value(result.claims()).unwrap();
+    assert_eq!(wire.as_object().unwrap().len(), 6);
+    assert!(wire.get("birth_date_full").is_none());
+    assert!(wire.get("full_name_dg11").is_none());
+}
+fn tlv(tag: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut out = tag.to_vec();
+    if value.len() < 128 {
+        out.push(value.len() as u8);
+    } else if value.len() < 256 {
+        out.extend_from_slice(&[0x81, value.len() as u8]);
+    } else {
+        out.extend_from_slice(&[0x82, (value.len() >> 8) as u8, value.len() as u8]);
+    }
+    out.extend_from_slice(value);
+    out
+}
+pub(super) fn sample_dg11() -> Vec<u8> {
+    let mut body = Vec::new();
+    body.extend_from_slice(&tlv(&[0x5c], &[0x5f, 0x0e, 0x5f, 0x2b, 0x5f, 0x10]));
+    body.extend_from_slice(&tlv(&[0x5f, 0x0e], b"ERIKSSON<<ANNA<MARIA"));
+    body.extend_from_slice(&tlv(&[0x5f, 0x2b], b"19690806"));
+    body.extend_from_slice(&tlv(&[0x5f, 0x10], b"PERSONAL-SECRET-999"));
+    tlv(&[0x6b], &body)
+}
+#[test]
+fn dg11_parser_verifies_calendar_cross_checks_mrz_and_discards_sensitive_tags() {
+    let dg1 = mrz::claims(DG1).unwrap();
+    let parsed = dg11::parse(&sample_dg11(), &dg1).unwrap();
+    assert_eq!(parsed.full_name.as_deref(), Some("ERIKSSON ANNA MARIA"));
+    assert_eq!(parsed.birth_date.as_deref(), Some("1969-08-06"));
+
+    // Personal number (0x5F10) is never projected into Dg1Claims or VerifiedDg1.
+    let mut dg1_with_dg11 = dg1.clone();
+    dg1_with_dg11.birth_date_full = parsed.birth_date.clone();
+    dg1_with_dg11.full_name_dg11 = parsed.full_name.clone();
+    let mut report_with_dg11 = report("good");
+    report_with_dg11.checked_data_groups = vec![1, 11];
+    let verified = authorize(report_with_dg11, Some(dg1_with_dg11), true, NOW).unwrap();
+    assert_eq!(verified.age_over(18, NOW), Some(true));
+    assert_eq!(verified.age_over(20, NOW), Some(true));
+    let wire = serde_json::to_value(verified.claims()).unwrap();
+    assert!(!wire.to_string().contains("PERSONAL-SECRET-999"));
+    assert_eq!(wire["birth_date_full"], "1969-08-06");
+    assert_eq!(wire["full_name_dg11"], "ERIKSSON ANNA MARIA");
+
+    // DG11 wire roundtrip serializes 3 fields when present.
+    let ev =
+        Evidence::from_bytes_with_dg11(DG1.to_vec(), SOD.to_vec(), Some(sample_dg11())).unwrap();
+    let ev_json = serde_json::to_value(&ev).unwrap();
+    assert_eq!(ev_json.as_object().unwrap().len(), 3);
+    let restored: Evidence = serde_json::from_value(ev_json).unwrap();
+    assert_eq!(
+        restored.dg11.as_deref().map(Vec::as_slice),
+        Some(sample_dg11().as_slice())
+    );
+
+    // Reject empty, oversized, and non-canonical base64url dg11.
+    assert!(Evidence::from_bytes_with_dg11(DG1.to_vec(), SOD.to_vec(), Some(vec![])).is_err());
+    assert!(
+        Evidence::from_bytes_with_dg11(DG1.to_vec(), SOD.to_vec(), Some(vec![0; MAX_DG11 + 1]))
+            .is_err()
+    );
+    assert!(
+        serde_json::from_value::<Evidence>(json!({
+            "dg1": B64.encode(DG1),
+            "sod": B64.encode(SOD),
+            "dg11": format!("{}=", B64.encode(sample_dg11()))
+        }))
+        .is_err()
+    );
+
+    // Mismatched YYMMDD against DG1 MRZ birth date.
+    let mut mismatch = Vec::new();
+    mismatch.extend_from_slice(&tlv(&[0x5f, 0x2b], b"19700806"));
+    assert!(dg11::parse(&tlv(&[0x6b], &mismatch), &dg1).is_err());
+
+    // Impossible/pre-1873 Gregorian dates.
+    for bad_date in [
+        b"19000229".as_slice(),
+        b"18720101",
+        b"19691301",
+        b"19690006",
+    ] {
+        let raw = tlv(&[0x6b], &tlv(&[0x5f, 0x2b], bad_date));
+        assert!(dg11::parse(&raw, &dg1).is_err());
+    }
+
+    // 0x5C tag list mismatch, duplicate tags, trailing bytes, and control chars in 0x5F0E.
+    let mut wrong_order = Vec::new();
+    wrong_order.extend_from_slice(&tlv(&[0x5c], &[0x5f, 0x2b, 0x5f, 0x0e]));
+    wrong_order.extend_from_slice(&tlv(&[0x5f, 0x0e], b"ERIKSSON<<ANNA"));
+    wrong_order.extend_from_slice(&tlv(&[0x5f, 0x2b], b"19690806"));
+    assert!(dg11::parse(&tlv(&[0x6b], &wrong_order), &dg1).is_err());
+
+    let mut dup = Vec::new();
+    dup.extend_from_slice(&tlv(&[0x5f, 0x2b], b"19690806"));
+    dup.extend_from_slice(&tlv(&[0x5f, 0x2b], b"19690806"));
+    assert!(dg11::parse(&tlv(&[0x6b], &dup), &dg1).is_err());
+
+    let mut trailing = sample_dg11();
+    trailing.push(0);
+    assert!(dg11::parse(&trailing, &dg1).is_err());
+
+    let control_name = tlv(&[0x6b], &tlv(&[0x5f, 0x0e], b"ANNA\nMARIA"));
+    assert!(dg11::parse(&control_name, &dg1).is_err());
 }
 #[test]
 fn framing_rejects_noncanonical_indefinite_and_overflowing_input_without_panics() {
