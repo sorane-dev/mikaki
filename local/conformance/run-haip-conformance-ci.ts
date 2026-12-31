@@ -115,7 +115,13 @@ function runChild(args: string[], extraEnv: NodeJS.ProcessEnv): Promise<number> 
 
 async function collectFingerprints(includeWalletBinary: boolean): Promise<Record<string, string>> {
   const files = includeWalletBinary
-    ? [...BASE_FINGERPRINT_FILES, 'target/debug/examples/haip_wallet']
+    ? [
+        ...BASE_FINGERPRINT_FILES,
+        'target/debug/examples/haip_wallet',
+        'target/debug/examples/age_presentation_fixture',
+        'target/debug/examples/issuance_wallet',
+        'design/probes/native-identity-http/target/debug/oid4vp_transport',
+      ]
     : BASE_FINGERPRINT_FILES;
   const out: Record<string, string> = {};
   for (const relPath of files) {

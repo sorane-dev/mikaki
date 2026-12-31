@@ -14,10 +14,14 @@ on:
       - local/conformance/identity-issuance.test.ts
       - local/conformance/support/official-wallet-suite.ts
       - local/conformance/support/rust-haip-wallet.ts
+      - local/conformance/support/rust-issuance-wallet.ts
+      - local/conformance/support/age-presentation.ts
+      - local/conformance/support/native-presentation-http.ts
       - local/conformance/support/credential-pki.ts
       - local/conformance/support/identity-fixture.ts
       - local/conformance/support/reader-pki.ts
       - local/conformance/run-haip-conformance-ci.ts
+      - design/probes/native-identity-http/**
   push:
     branches:
       - main
@@ -34,10 +38,14 @@ on:
       - local/conformance/identity-issuance.test.ts
       - local/conformance/support/official-wallet-suite.ts
       - local/conformance/support/rust-haip-wallet.ts
+      - local/conformance/support/rust-issuance-wallet.ts
+      - local/conformance/support/age-presentation.ts
+      - local/conformance/support/native-presentation-http.ts
       - local/conformance/support/credential-pki.ts
       - local/conformance/support/identity-fixture.ts
       - local/conformance/support/reader-pki.ts
       - local/conformance/run-haip-conformance-ci.ts
+      - design/probes/native-identity-http/**
   schedule:
     - cron: '47 4 * * *'
   workflow_dispatch:
@@ -120,12 +128,13 @@ jobs:
         run: |
           npm run test:haip-conformance-policy
           node --test local/conformance/haip-issuer-selection.test.ts
-      - name: Build Worker bundle and host HAIP Wallet binary
+      - name: Build Worker bundle and host HAIP Wallet binaries
         run: |
           npm run generate:i18n
           npm run build:policy
           worker-build --release crates/worker
-          cargo build -p mikaki-identity --example haip_wallet --locked
+          cargo build -p mikaki-identity --example haip_wallet --example age_presentation_fixture --example issuance_wallet --locked
+          cargo build --locked --manifest-path design/probes/native-identity-http/Cargo.toml --bin oid4vp_transport
       - id: bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -134,6 +143,9 @@ jobs:
             crates/worker/build/
             local/generated/worker-policy.json
             target/debug/examples/haip_wallet
+            target/debug/examples/age_presentation_fixture
+            target/debug/examples/issuance_wallet
+            design/probes/native-identity-http/target/debug/oid4vp_transport
           if-no-files-found: error
           retention-days: 1
 
@@ -165,13 +177,19 @@ jobs:
           digest-mismatch: error
           merge-multiple: true
           path: .
-      - name: Verify downloaded Worker bundle and host Wallet binary
+      - name: Verify downloaded Worker bundle and host Wallet binaries
         run: |
           test -f crates/worker/build/worker/shim.mjs
           test -f crates/worker/build/index_bg.wasm
           test -f local/generated/worker-policy.json
-          test -f target/debug/examples/haip_wallet
-          chmod +x target/debug/examples/haip_wallet
+          for bin in \
+            target/debug/examples/haip_wallet \
+            target/debug/examples/age_presentation_fixture \
+            target/debug/examples/issuance_wallet \
+            design/probes/native-identity-http/target/debug/oid4vp_transport; do
+            test -f "$bin"
+            chmod +x "$bin"
+          done
       - run: npm ci
       - name: Start pinned OIDF HAIP conformance suite
         run: docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compose.yml up -d
