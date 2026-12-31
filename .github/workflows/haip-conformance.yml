@@ -20,6 +20,12 @@ on:
       - local/conformance/support/credential-pki.ts
       - local/conformance/support/identity-fixture.ts
       - local/conformance/support/reader-pki.ts
+      - local/conformance/support/eudi-checkout.ts
+      - local/conformance/support/eudi-attester-fixture.ts
+      - local/conformance/support/issued-wallet-presentation.ts
+      - local/conformance/eudi-issuance.test.ts
+      - local/conformance/eudi-wallet.test.ts
+      - local/conformance/eudi/**
       - local/conformance/run-haip-conformance-ci.ts
       - design/probes/native-identity-http/**
   push:
@@ -44,6 +50,12 @@ on:
       - local/conformance/support/credential-pki.ts
       - local/conformance/support/identity-fixture.ts
       - local/conformance/support/reader-pki.ts
+      - local/conformance/support/eudi-checkout.ts
+      - local/conformance/support/eudi-attester-fixture.ts
+      - local/conformance/support/issued-wallet-presentation.ts
+      - local/conformance/eudi-issuance.test.ts
+      - local/conformance/eudi-wallet.test.ts
+      - local/conformance/eudi/**
       - local/conformance/run-haip-conformance-ci.ts
       - design/probes/native-identity-http/**
   schedule:
@@ -58,13 +70,14 @@ on:
           - smoke
         default: full
       target:
-        description: Select one HAIP target or all three targets
+        description: Select one HAIP target or all targets (including eudi-interop)
         type: choice
         options:
           - all
           - issuer-sd-jwt
           - issuer-mdoc
           - wallet
+          - eudi-interop
         default: all
 permissions:
   contents: read
@@ -84,6 +97,8 @@ jobs:
     outputs:
       mode: ${{ steps.resolve.outputs.mode }}
       targets: ${{ steps.resolve.outputs.targets }}
+      run_oidf_targets: ${{ steps.resolve.outputs.run_oidf_targets }}
+      run_eudi_interop: ${{ steps.resolve.outputs.run_eudi_interop }}
       bundle_artifact_id: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,12 +127,27 @@ jobs:
             *) echo "Invalid mode: $mode" >&2; exit 2 ;;
           esac
           case "$target" in
-            all) targets='["issuer-sd-jwt","issuer-mdoc","wallet"]' ;;
-            issuer-sd-jwt|issuer-mdoc|wallet) targets="[\"$target\"]" ;;
+            all)
+              targets='["issuer-sd-jwt","issuer-mdoc","wallet"]'
+              run_oidf_targets="true"
+              run_eudi_interop="true"
+              ;;
+            issuer-sd-jwt|issuer-mdoc|wallet)
+              targets="[\"$target\"]"
+              run_oidf_targets="true"
+              run_eudi_interop="false"
+              ;;
+            eudi-interop)
+              targets='[]'
+              run_oidf_targets="false"
+              run_eudi_interop="true"
+              ;;
             *) echo "Invalid target: $target" >&2; exit 2 ;;
           esac
           printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
           printf 'targets=%s\n' "$targets" >> "$GITHUB_OUTPUT"
+          printf 'run_oidf_targets=%s\n' "$run_oidf_targets" >> "$GITHUB_OUTPUT"
+          printf 'run_eudi_interop=%s\n' "$run_eudi_interop" >> "$GITHUB_OUTPUT"
       - run: rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
       - uses: ./.github/actions/setup-rust-cache
       - uses: ./.github/actions/setup-cargo-tools
@@ -151,6 +181,7 @@ jobs:
 
   conformance:
     needs: build
+    if: needs.build.outputs.run_oidf_targets == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -218,17 +249,111 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  eudi-interop:
+    needs: build
+    if: needs.build.outputs.run_eudi_interop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: true
+      WRANGLER_SEND_METRICS: false
+      EUDI_COMMIT: '7129ed52ab5f39d657f3c48cd595d5343c7f420c'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.bundle_artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: .
+      - name: Verify downloaded Worker bundle
+        run: |
+          test -f crates/worker/build/worker/shim.mjs
+          test -f crates/worker/build/index_bg.wasm
+          test -f local/generated/worker-policy.json
+      - run: npm ci
+      - name: Fetch pinned upstream eudi-dev checkout
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/eudi-dev"
+          rm -rf "$dest"
+          git clone https://github.com/dominikschlosser/eudi-dev "$dest"
+          git -C "$dest" checkout --detach "$EUDI_COMMIT"
+          actual="$(git -C "$dest" rev-parse HEAD)"
+          test "$actual" = "$EUDI_COMMIT"
+          go -C "$dest" mod download
+      - name: Run pinned eudi-dev issuance and Wallet interoperability tests
+        run: |
+          set -euo pipefail
+          MIKAKI_EUDI_ISSUANCE_CHECKOUT="$RUNNER_TEMP/eudi-dev" npm run test:identity-wallet-eudi-issuance
+          MIKAKI_EUDI_CHECKOUT="$RUNNER_TEMP/eudi-dev" npm run test:identity-wallet-eudi
+      - name: Stage sanitized eudi-dev summaries
+        if: always()
+        run: |
+          set -euo pipefail
+          out="artifacts/haip-conformance/eudi-interop"
+          mkdir -p "$out"
+          summary="$out/summary.md"
+          {
+            echo "### External Wallet Interop: \`eudi-dev\` (\`${EUDI_COMMIT:0:7}\`)"
+            echo ""
+            echo "Isolated host CLI interoperability against pinned \`dominikschlosser/eudi-dev\` (not formal certification, physical-device custody, or hardware-backed attestation)."
+            echo "Unmodified CLI checks (\`public\` and \`haip-attestation\` certificate-purpose rejection) are kept separate from patched software-attester checks (\`haip-dedicated-*\`)."
+            echo ""
+            echo "| Summary | Qualification | Formats |"
+            echo "| --- | --- | --- |"
+          } > "$summary"
+          for name in \
+            eudi-issued-wallet-summary.json \
+            eudi-haip-attestation-summary.json \
+            eudi-haip-dedicated-attester-summary.json \
+            eudi-haip-dedicated-jwt-summary.json \
+            eudi-wallet-summary.json; do
+            if [ -f "local/generated/$name" ]; then
+              cp "local/generated/$name" "$out/$name"
+              qual="$(jq -r '.qualification // "unknown"' "local/generated/$name")"
+              fmts="$(jq -r '(.requested_formats // .formats // []) | join(", ")' "local/generated/$name")"
+              echo "| \`$name\` | \`$qual\` | ${fmts:-—} |" >> "$summary"
+            fi
+          done
+          cat "$summary" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: haip-conformance-eudi-interop-${{ github.run_attempt }}
+          path: artifacts/haip-conformance/eudi-interop/
+          if-no-files-found: ignore
+          retention-days: 14
+
   summary:
-    needs: [build, conformance]
+    needs: [build, conformance, eudi-interop]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       BUILD_RESULT: ${{ needs.build.result }}
       CONFORMANCE_RESULT: ${{ needs.conformance.result }}
+      EUDI_RESULT: ${{ needs.eudi-interop.result }}
+      RUN_OIDF: ${{ needs.build.outputs.run_oidf_targets }}
+      RUN_EUDI: ${{ needs.build.outputs.run_eudi_interop }}
     steps:
       - name: Require build and every selected HAIP conformance target to succeed
         run: |
           set -euo pipefail
           test "$BUILD_RESULT" = "success" || { echo "build: $BUILD_RESULT" >&2; exit 1; }
-          test "$CONFORMANCE_RESULT" = "success" || { echo "conformance: $CONFORMANCE_RESULT" >&2; exit 1; }
+          if [ "$RUN_OIDF" = "true" ]; then
+            test "$CONFORMANCE_RESULT" = "success" || { echo "conformance: $CONFORMANCE_RESULT" >&2; exit 1; }
+          fi
+          if [ "$RUN_EUDI" = "true" ]; then
+            test "$EUDI_RESULT" = "success" || { echo "eudi-interop: $EUDI_RESULT" >&2; exit 1; }
+          fi

@@ -32,7 +32,7 @@ On 2026-09-22 both native and Wasm passed all 155 mandatory cases. Fourteen opti
 
 `extract-metadata.ts` copies public metadata from an installed suite into `target/fido-metadata`. `prepare.ts` registers the localhost RP origin with the official MDS test service and saves BLOB/CRL data under `target/fido-mds`. `FIDO_ASAR` and `FIDO_PORT` select installation and port. These ignored files contain neither suite source nor private keys.
 
-Network fetches are restricted to two official HTTPS hosts, including redirects, size limits, and timeouts. A failed BLOB does not supply trusted roots or metadata. On startup, each target revalidates BLOB/CRL using current time and its Rust verifier, then selects only verified metadata by AAGUID or certificate key identifier. The test-root SPKI is only in `prepare.ts` and never added to product trust. Re-run preparation when saved material expires or the service changes; do not bypass MDS validity checks. GUI suite and network preparation are outside ordinary CI, which uses independent fixed fixtures.
+Network fetches are restricted to two official HTTPS hosts, including redirects, size limits, and timeouts. A failed BLOB does not supply trusted roots or metadata. On startup, each target revalidates BLOB/CRL using current time and its Rust verifier, then selects only verified metadata by AAGUID or certificate key identifier. The test-root SPKI is only in `prepare.ts` and never added to product trust. Re-run preparation when saved material expires or the service changes; do not bypass MDS validity checks. GUI suite and network preparation are outside ordinary CI, which uses independent fixed fixtures (`npm run test:fido2-conformance-adapter` exercises both Native and Wasm 4-route HTTP adapters and `mds3.0`/`mds3.1.1` startup gating against checked-in `mds-operations.json`, without replacing official FIDO Alliance Tools or formal certification).
 
 ## MDS version profiles
 
@@ -131,7 +131,7 @@ For `backchannel-logout`, `127.0.0.1 suite-frontend` must resolve on the host, a
 The [HAIP conformance workflow](../../.github/workflows/haip-conformance.yml) runs three targets (`issuer-sd-jwt`, `issuer-mdoc`, and `wallet`) against the digest-pinned suite in [haip-suite.compose.yml](haip-suite.compose.yml) (port `9443`, `release-v5.3.1` rev `440eec8`) using a two-tier schedule:
 
 - **PR and `main` push (`smoke`)**: triggered only when identity/Worker/config/HAIP-conformance paths change. Runs 6 fast Issuer modules per format plus the host Wallet suite (`dc+sd-jwt` and `mso_mdoc`).
-- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 42 `--positive` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`) and the host Wallet suite (`11` official passes + `2` host-only silent rejections per format).
+- **Daily schedule and manual `workflow_dispatch` (`full`)**: runs all 47 `--authorization-lifecycle` Issuer modules per format (`issuer-sd-jwt` and `issuer-mdoc`, including the 62-second expired authorization-code check) and the host Wallet suite (`11` official passes + `2` host-only silent rejections per format).
 
 The [HAIP baseline specification](haip-conformance-baseline.json) and [HAIP policy evaluator](haip-conformance-policy.ts) keep `OFFICIAL_PASSED` and `HOST_REJECTED_PENDING_SCREEN` strictly separate and fail on suite tag/revision mismatch, timeouts, non-zero FAILURE/ERROR/WARNING counts, missing/extra modules, or verdict drift. Unit tests run in ordinary CI via `npm run test:haip-conformance-policy`.
 
@@ -145,6 +145,8 @@ docker compose -p mikaki-haip-conformance -f local/conformance/haip-suite.compos
 ```
 
 CI uploads only sanitized `result.json` and `summary.md` reports; private configs, disposable PKI keys, and raw suite logs remain ignored under `local/generated/` and are never uploaded. Passing this workflow is isolated local-suite regression evidence, not full HAIP certification, physical Wallet verification, or production trust qualification.
+
+The same workflow also runs an `eudi-interop` job against pinned `dominikschlosser/eudi-dev` (`7129ed52ab5f39d657f3c48cd595d5343c7f420c`), executing [eudi-issuance.test.ts](eudi-issuance.test.ts) (unmodified `public` and `haip-attestation` certificate-purpose rejection, plus software-attester patched `haip-dedicated-attester` and `haip-dedicated-jwt`) and [eudi-wallet.test.ts](eudi-wallet.test.ts). Only the five sanitized `eudi-*-summary.json` reports are copied into artifacts; unmodified CLI evidence and patched software-attester evidence remain strictly distinguished, and host CLI interop does not establish hardware-backed attestation or physical-device custody.
 
 ## Managed restart and physical checks (2026-09-29)
 
