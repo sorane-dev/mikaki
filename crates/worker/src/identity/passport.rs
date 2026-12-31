@@ -67,7 +67,9 @@ fn evidence_hash(evidence: &model::Evidence) -> worker::Result<String> {
 #[serde(deny_unknown_fields)]
 struct Intake {
     evidence: model::Evidence,
-    holder_jwk: PublicJwk,
+    holder_jwk: Option<PublicJwk>,
+    #[serde(default)]
+    mode: Option<String>,
 }
 #[derive(Deserialize)]
 struct PassportRow {
@@ -91,12 +93,15 @@ pub(crate) async fn intake(mut req: Request, ctx: RouteContext<()>) -> worker::R
     if !limited(&req, &ctx, "passport_intake").await? {
         return error(429, "slow_down");
     }
-    let Some(body) = json_body::<Intake>(&mut req, 16 * 1024).await? else {
+    let Some(body) = json_body::<Intake>(&mut req, 32 * 1024).await? else {
         return error(400, "invalid_request");
     };
-    if body.holder_jwk.verifying_key().is_err() {
-        return error(400, "invalid_key");
-    }
+    let link_only = match (body.mode.as_deref(), body.holder_jwk.as_ref()) {
+        (Some("link_only"), None) => true,
+        (Some(_), _) => return error(400, "invalid_request"),
+        (None, Some(key)) if key.verifying_key().is_ok() => false,
+        (None, _) => return error(400, "invalid_key"),
+    };
     let policy = policy(&ctx)?;
     let time = now()?;
     let Ok(verified) = body.evidence.verify(&policy, time) else {
@@ -104,7 +109,6 @@ pub(crate) async fn intake(mut req: Request, ctx: RouteContext<()>) -> worker::R
     };
     signing(&ctx)?;
     let tx = random()?;
-    let secret = random()?;
     let until = time
         .saturating_add(600)
         .min(verified.evidence_valid_until());
@@ -112,45 +116,80 @@ pub(crate) async fn intake(mut req: Request, ctx: RouteContext<()>) -> worker::R
     db.prepare("DELETE FROM identity_passport_transaction WHERE tx_id IN (SELECT tx_id FROM identity_passport_transaction WHERE expires_at<=unixepoch() LIMIT 1000)")
         .run()
         .await?;
-    let r=db.prepare("INSERT INTO identity_passport_transaction(tx_id,poll_hash,holder_json,projection_json,evidence_hash,policy_hash,created_at,expires_at,evidence_until,state,haip) SELECT ?1,?2,?3,?4,?5,?6,unixepoch(),?7,?8,'pending',?9 WHERE (SELECT count(*) FROM identity_passport_transaction WHERE state='pending')<1000")
-        .bind(&[js(&tx),js(&hash(&secret)),js(&serde_json::to_string(&body.holder_jwk)?),js(&serde_json::to_string(verified.claims())?),js(&evidence_hash(&body.evidence)?),js(&policy.fingerprint()),JsValue::from_f64(until as f64),JsValue::from_f64(verified.evidence_valid_until() as f64),JsValue::from_f64(if wallet::haip(&ctx) {1.0} else {0.0})])?.run().await?;
-    if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
-        return error(429, "slow_down");
-    }
     let root = issuer(&ctx)?
         .trim_end_matches("/identity/issuer")
         .to_string();
+    if link_only {
+        let r=db.prepare("INSERT INTO identity_passport_transaction(tx_id,poll_hash,holder_json,projection_json,evidence_hash,policy_hash,created_at,expires_at,evidence_until,state,haip) SELECT ?1,?1,?2,?3,?4,?5,unixepoch(),?6,?7,'pending',0 WHERE (SELECT count(*) FROM identity_passport_transaction WHERE state='pending')<1000")
+            .bind(&[js(&tx),js(LINK_ONLY_HOLDER),js(&serde_json::to_string(verified.claims())?),js(&evidence_hash(&body.evidence)?),js(&policy.fingerprint()),JsValue::from_f64(until as f64),JsValue::from_f64(verified.evidence_valid_until() as f64)])?.run().await?;
+        if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+            return error(429, "slow_down");
+        }
+        return response(
+            json!({"transaction_id":tx,"mode":"link_only","approval_url":format!("{root}/identity/passport/approve?tx={tx}"),"expires_in":until-time,"checked_data_groups":verified.report().checked_data_groups}),
+        );
+    }
+    let holder_jwk = body.holder_jwk.ok_or_else(server_error)?;
+    let secret = random()?;
+    let r=db.prepare("INSERT INTO identity_passport_transaction(tx_id,poll_hash,holder_json,projection_json,evidence_hash,policy_hash,created_at,expires_at,evidence_until,state,haip) SELECT ?1,?2,?3,?4,?5,?6,unixepoch(),?7,?8,'pending',?9 WHERE (SELECT count(*) FROM identity_passport_transaction WHERE state='pending')<1000")
+        .bind(&[js(&tx),js(&hash(&secret)),js(&serde_json::to_string(&holder_jwk)?),js(&serde_json::to_string(verified.claims())?),js(&evidence_hash(&body.evidence)?),js(&policy.fingerprint()),JsValue::from_f64(until as f64),JsValue::from_f64(verified.evidence_valid_until() as f64),JsValue::from_f64(if wallet::haip(&ctx) {1.0} else {0.0})])?.run().await?;
+    if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+        return error(429, "slow_down");
+    }
     response(
-        json!({"transaction_id":tx,"poll_secret":secret,"approval_url":format!("{root}/identity/passport/approve?tx={tx}"),"holder_thumbprint":body.holder_jwk.thumbprint().map_err(|_|server_error())?,"expires_in":until-time}),
+        json!({"transaction_id":tx,"poll_secret":secret,"approval_url":format!("{root}/identity/passport/approve?tx={tx}"),"holder_thumbprint":holder_jwk.thumbprint().map_err(|_|server_error())?,"expires_in":until-time}),
     )
 }
 pub(crate) async fn approve_get(req: Request, ctx: RouteContext<()>) -> worker::Result<Response> {
-    if !enabled(&ctx) || wallet::haip(&ctx) {
+    if !enabled(&ctx) {
         return error(404, "not_found");
     }
+    let haip_active = wallet::haip(&ctx);
     let pairs = req
         .url()?
         .query_pairs()
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect::<Vec<_>>();
     if pairs.len() != 1 || pairs[0].0 != "tx" || !valid_id(&pairs[0].1) {
-        return error(400, "invalid_request");
+        return error(
+            if haip_active { 404 } else { 400 },
+            if haip_active {
+                "not_found"
+            } else {
+                "invalid_request"
+            },
+        );
     }
     let tx = &pairs[0].1;
     let db = ctx.env.d1("DB")?;
+    if haip_active
+        && db
+            .prepare("SELECT 1 AS ok FROM identity_passport_transaction WHERE tx_id=?1 AND state='pending' AND expires_at>unixepoch() AND holder_json=?2")
+            .bind(&[js(tx), js(LINK_ONLY_HOLDER)])?
+            .first::<Value>(None)
+            .await?
+            .is_none()
+    {
+        return error(404, "not_found");
+    }
     let Some(owner) = owner(&req, &db).await? else {
         return error(401, "authentication_required");
     };
     let csrf = random()?;
     let policy_hash = policy(&ctx)?.fingerprint();
-    let r=db.prepare("UPDATE identity_passport_transaction SET account_id=?1,epoch=(SELECT epoch FROM account_security WHERE account_id=?1),session_hash=?2,csrf_hash=?3 WHERE tx_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND (session_hash IS NULL OR (session_hash=?2 AND account_id=?1))")
-        .bind(&[js(&owner.account_id),js(&owner.secret_hash),js(&hash(&csrf)),js(tx),js(&policy_hash)])?.run().await?;
+    let r = if haip_active {
+        db.prepare("UPDATE identity_passport_transaction SET account_id=?1,epoch=(SELECT epoch FROM account_security WHERE account_id=?1),session_hash=?2,csrf_hash=?3 WHERE tx_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND (session_hash IS NULL OR (session_hash=?2 AND account_id=?1))")
+            .bind(&[js(&owner.account_id),js(&owner.secret_hash),js(&hash(&csrf)),js(tx),js(&policy_hash),js(LINK_ONLY_HOLDER)])?.run().await?
+    } else {
+        db.prepare("UPDATE identity_passport_transaction SET account_id=?1,epoch=(SELECT epoch FROM account_security WHERE account_id=?1),session_hash=?2,csrf_hash=?3 WHERE tx_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND (session_hash IS NULL OR (session_hash=?2 AND account_id=?1))")
+            .bind(&[js(&owner.account_id),js(&owner.secret_hash),js(&hash(&csrf)),js(tx),js(&policy_hash)])?.run().await?
+    };
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return error(404, "transaction_unavailable");
     }
     let row=db.prepare("SELECT tx_id,holder_json,projection_json,evidence_hash,policy_hash,expires_at,evidence_until,state,haip,client_id,dpop_jkt FROM identity_passport_transaction WHERE tx_id=?1 AND session_hash=?2").bind(&[js(tx),js(&owner.secret_hash)])?.first::<PassportRow>(None).await?.ok_or_else(server_error)?;
     let claims: Value = serde_json::from_str(&row.projection_json)?;
-    let holder: PublicJwk = serde_json::from_str(&row.holder_json)?;
+    let link_only = is_link_only(&row.holder_json);
     let escape = crate::i18n::html_escape;
     let mut values = String::new();
     for (key, label) in [
@@ -166,11 +205,31 @@ pub(crate) async fn approve_get(req: Request, ctx: RouteContext<()>) -> worker::
             escape(claims[key].as_str().unwrap_or(""))
         ));
     }
-    let html = format!(
-        "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>旅券属性証明の発行</title><main><h1>このWalletへ旅券のMRZ属性証明を発行します</h1><p>アカウント: {}</p><p>DG1・SOD原本を受け取り、発行国への署名チェーンと失効情報を検証しました。原本は保存しません。上記原本には旅券番号・個人番号欄も含まれますが、証明書には次の6項目だけを含めます。</p><dl>{values}<dt>Wallet鍵の識別子</dt><dd>{}</dd></dl><p>日付は年の下2桁のままです。生年の世紀・年齢・現在有効な旅券・本人の顔や現在の所持は証明しません。政府発行のデジタル旅券ではなくMikakiの証明書です。発行直前にも原本を再検証します。証明書の有効期間は最長5分です。6項目の審査期限は最長10分で、期限後に削除します。アカウントへの永続的な属性紐付けは行いません。</p><form method=post action=/identity/passport/approve><input type=hidden name=tx value='{tx}'><input type=hidden name=csrf value='{csrf}'><button name=decision value=approve>内容とWallet鍵を確認して発行を許可</button><button name=decision value=deny>拒否</button></form></main></html>",
-        escape(&owner.account_id),
-        escape(&holder.thumbprint().map_err(|_| server_error())?)
-    );
+    if let Some(full_birth) = claims["birth_date_full"].as_str() {
+        values.push_str(&format!(
+            "<dt>生年月日（DG11検証済み）</dt><dd>{}</dd>",
+            escape(full_birth)
+        ));
+    }
+    if let Some(full_name) = claims["full_name_dg11"].as_str() {
+        values.push_str(&format!(
+            "<dt>氏名（DG11検証済み）</dt><dd>{}</dd>",
+            escape(full_name)
+        ));
+    }
+    let html = if link_only {
+        format!(
+            "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>旅券属性の確認・承認</title><main><h1>旅券の検証済み属性を確認・承認します</h1><p>アカウント: {}</p><p>DG1・SOD原本（および存在時はDG11）を受け取り、発行国への署名チェーンと失効情報を検証しました。原本は保存しません。Walletへの証明書発行は行いません。</p><dl>{values}</dl><p>顔照合・現在のチップ所持・現在有効な旅券の確認は行いません。政府発行のデジタル旅券ではありません。</p><form method=post action=/identity/passport/approve><input type=hidden name=tx value='{tx}'><input type=hidden name=csrf value='{csrf}'><button name=decision value=approve>内容を確認して承認</button><button name=decision value=deny>拒否</button></form></main></html>",
+            escape(&owner.account_id),
+        )
+    } else {
+        let holder: PublicJwk = serde_json::from_str(&row.holder_json)?;
+        format!(
+            "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>旅券属性証明の発行</title><main><h1>このWalletへ旅券のMRZ属性証明を発行します</h1><p>アカウント: {}</p><p>DG1・SOD原本を受け取り、発行国への署名チェーンと失効情報を検証しました。原本は保存しません。上記原本には旅券番号・個人番号欄も含まれますが、証明書には次の6項目だけを含めます。</p><dl>{values}<dt>Wallet鍵の識別子</dt><dd>{}</dd></dl><p>日付は年の下2桁のままです。生年の世紀・年齢・現在有効な旅券・本人の顔や現在の所持は証明しません。政府発行のデジタル旅券ではなくMikakiの証明書です。発行直前にも原本を再検証します。証明書の有効期間は最長5分です。6項目の審査期限は最長10分で、期限後に削除します。アカウントへの永続的な属性紐付けは行いません。</p><form method=post action=/identity/passport/approve><input type=hidden name=tx value='{tx}'><input type=hidden name=csrf value='{csrf}'><button name=decision value=approve>内容とWallet鍵を確認して発行を許可</button><button name=decision value=deny>拒否</button></form></main></html>",
+            escape(&owner.account_id),
+            escape(&holder.thumbprint().map_err(|_| server_error())?)
+        )
+    };
     Response::builder()
         .with_header("Cache-Control", "no-store")?
         .with_header("Referrer-Policy", "no-referrer")?
@@ -192,9 +251,10 @@ pub(crate) async fn approve_post(
     mut req: Request,
     ctx: RouteContext<()>,
 ) -> worker::Result<Response> {
-    if !enabled(&ctx) || wallet::haip(&ctx) {
+    if !enabled(&ctx) {
         return error(404, "not_found");
     }
+    let haip_active = wallet::haip(&ctx);
     let root = issuer(&ctx)?
         .trim_end_matches("/identity/issuer")
         .to_string();
@@ -219,8 +279,13 @@ pub(crate) async fn approve_post(
     } else {
         "denied"
     };
-    let r=db.prepare("UPDATE identity_passport_transaction SET state=?1,csrf_hash=NULL WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
-        .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy(&ctx)?.fingerprint())])?.run().await?;
+    let r = if haip_active {
+        db.prepare("UPDATE identity_passport_transaction SET state=?1,csrf_hash=NULL WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND holder_json=?7 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+            .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy(&ctx)?.fingerprint()),js(LINK_ONLY_HOLDER)])?.run().await?
+    } else {
+        db.prepare("UPDATE identity_passport_transaction SET state=?1,csrf_hash=NULL WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+            .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy(&ctx)?.fingerprint())])?.run().await?
+    };
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return error(409, "transaction_unavailable");
     }
@@ -244,6 +309,9 @@ pub(crate) async fn poll(mut req: Request, ctx: RouteContext<()>) -> worker::Res
     let Some(row) = row else {
         return error(404, "transaction_unavailable");
     };
+    if is_link_only(&row.holder_json) {
+        return error(404, "transaction_unavailable");
+    }
     if row.state == "pending" {
         return response(json!({"state":"pending","interval":3}));
     }

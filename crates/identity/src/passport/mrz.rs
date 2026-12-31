@@ -92,5 +92,7 @@ pub(super) fn claims(dg1: &[u8]) -> Result<Dg1Claims, ()> {
         birth_date_mrz: text(&line[13..19])?,
         expiry_date_mrz: text(&line[21..27])?,
         sex_mrz: text(&line[20..21])?,
+        birth_date_full: None,
+        full_name_dg11: None,
     })
 }

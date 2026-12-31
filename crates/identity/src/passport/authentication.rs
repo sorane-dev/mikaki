@@ -181,25 +181,48 @@ impl Hash {
     }
 }
 
-pub(super) fn inspect(sod: &[u8], dg1: &[u8], policy: &super::Policy, now: u64) -> Report {
-    if super::mrz::claims(dg1).is_err() {
+pub(super) fn inspect(
+    sod: &[u8],
+    dg1: &[u8],
+    dg11: Option<&[u8]>,
+    policy: &super::Policy,
+    now: u64,
+) -> Report {
+    let Ok(dg1_claims) = super::mrz::claims(dg1) else {
+        return Report::new(State::Invalid);
+    };
+    if let Some(raw_dg11) = dg11
+        && super::dg11::parse(raw_dg11, &dg1_claims).is_err()
+    {
         return Report::new(State::Invalid);
     }
-    let cert = match verify_inner(sod, dg1) {
+    let cert = match verify_inner(sod, dg1, dg11) {
         Ok(cert) => cert,
         Err(state) => return Report::new(state),
     };
     let mut report = Report::new(State::Consistent);
+    if dg11.is_some() {
+        report.checked_data_groups = vec![1, 11];
+    }
     trust::check(&cert, &dg1[7..10], &policy.crls, now, &mut report);
     report
 }
-// Retained test adapter: production callers supply their own trusted time and policy.
+// Retained test adapters: production callers supply their own trusted time and policy.
 #[cfg(test)]
 fn verify(sod: &[u8], dg1: &[u8]) -> Report {
-    inspect(sod, dg1, &super::Policy::default(), 1792627200)
+    inspect(sod, dg1, None, &super::Policy::default(), 1792627200)
 }
-fn verify_inner(sod: &[u8], dg1: &[u8]) -> Result<Certificate> {
-    ensure(!sod.is_empty() && sod.len() <= MAX_SOD && dg1.len() == 93)?;
+#[cfg(test)]
+fn verify_with_dg11(sod: &[u8], dg1: &[u8], dg11: Option<&[u8]>) -> Report {
+    inspect(sod, dg1, dg11, &super::Policy::default(), 1792627200)
+}
+fn verify_inner(sod: &[u8], dg1: &[u8], dg11: Option<&[u8]>) -> Result<Certificate> {
+    ensure(
+        !sod.is_empty()
+            && sod.len() <= MAX_SOD
+            && dg1.len() == 93
+            && dg11.is_none_or(|b| !b.is_empty() && b.len() <= super::MAX_DG11),
+    )?;
     let mut pos = 0;
     let cms = super::encoding::value(sod, &mut pos, &[0x77]).map_err(invalid)?;
     ensure(pos == sod.len())?;
@@ -240,7 +263,8 @@ fn verify_inner(sod: &[u8], dg1: &[u8]) -> Result<Certificate> {
     ensure((2..=16).contains(&lds.hashes.len()))?;
     let dg_hash = Hash::parse(&lds.algorithm)?;
     let mut seen = std::collections::HashSet::new();
-    let mut matched = false;
+    let mut matched_dg1 = false;
+    let mut matched_dg11 = false;
     for group in &lds.hashes {
         ensure(
             (1..=16).contains(&group.number)
@@ -252,10 +276,19 @@ fn verify_inner(sod: &[u8], dg1: &[u8]) -> Result<Certificate> {
                 group.hash.as_bytes(),
                 &dg_hash.digest(dg1),
             ))?;
-            matched = true;
+            matched_dg1 = true;
+        }
+        if group.number == 11
+            && let Some(raw_dg11) = dg11
+        {
+            ensure(super::encoding::equal(
+                group.hash.as_bytes(),
+                &dg_hash.digest(raw_dg11),
+            ))?;
+            matched_dg11 = true;
         }
     }
-    ensure(matched)?;
+    ensure(matched_dg1 && (dg11.is_none() || matched_dg11))?;
     let signer = required(signed.signers.get(0))?;
     let digest = Hash::parse(&signer.digest)?;
     ensure(Hash::parse(required(signed.digest_algorithms.get(0))?)? == digest)?;
