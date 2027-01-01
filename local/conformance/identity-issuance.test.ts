@@ -3845,6 +3845,19 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
           },
         })
         .sign(externalKey.privateKey);
+      const externalRecipient = await generateKeyPair('ECDH-ES', { extractable: true });
+      const externalRecipientJwk = {
+        ...(await exportJWK(externalRecipient.publicKey)),
+        kid: 'haip-external-response',
+        alg: 'ECDH-ES',
+        use: 'enc',
+      };
+      const decryptExternalReceipt = async (response: Response) =>
+        JSON.parse(
+          Buffer.from(
+            (await compactDecrypt(await response.text(), externalRecipient.privateKey)).plaintext,
+          ).toString(),
+        ) as any;
       const issue = async (
         nonce?: string,
         proof = holderProof,
@@ -3852,11 +3865,28 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
         access = haipToken.access_token,
         proofType: 'jwt' | 'attestation' = 'jwt',
         target = haip,
-      ) =>
-        target.fetch(`${issuer}/credential`, {
+      ) => {
+        const wire = await new CompactEncrypt(
+          Buffer.from(
+            JSON.stringify({
+              credential_configuration_id: configuration,
+              proofs: { [proofType]: [proof] },
+              credential_response_encryption: { jwk: externalRecipientJwk, enc: 'A256GCM' },
+              ignored_extension: true,
+            }),
+          ),
+        )
+          .setProtectedHeader({
+            alg: 'ECDH-ES',
+            enc: 'A256GCM',
+            kid: issuerEncryptionJwk.kid,
+            cty: 'json',
+          })
+          .encrypt(issuerEncryption.publicKey);
+        return target.fetch(`${issuer}/credential`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
+            'Content-Type': 'application/jwt',
             Authorization: `${scheme} ${access}`,
             DPoP: await new SignJWT({
               htu: `${issuer}/credential`,
@@ -3869,17 +3899,14 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
               .setProtectedHeader({ typ: 'dpop+jwt', alg: 'ES256', jwk: dpopJwk })
               .sign(dpopKey.privateKey),
           },
-          body: JSON.stringify({
-            credential_configuration_id: configuration,
-            proofs: { [proofType]: [proof] },
-            ignored_extension: true,
-          }),
+          body: wire,
         });
+      };
       const resourceChallenge = await issue();
       assert.equal(resourceChallenge.status, 401);
       const receipt = await issue(resourceChallenge.headers.get('dpop-nonce')!);
       assert.equal(receipt.status, 200, await receipt.clone().text());
-      const credential = ((await receipt.json()) as any).credentials[0].credential;
+      const credential = (await decryptExternalReceipt(receipt)).credentials[0].credential;
       if (configuration === 'linked_document') {
         const { payload } = await jwtVerify(credential.split('~')[0], op.publicKey, { issuer });
         assert.deepEqual((payload.cnf as any).jwk, externalHolder);
@@ -3985,7 +4012,8 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
       );
       const directReceipt = await direct(await keyAttestation(attestedNonce));
       assert.equal(directReceipt.status, 200, await directReceipt.clone().text());
-      const directCredential = ((await directReceipt.json()) as any).credentials[0].credential;
+      const directCredential = (await decryptExternalReceipt(directReceipt)).credentials[0]
+        .credential;
       if (configuration === 'linked_document') {
         const { payload } = await jwtVerify(directCredential.split('~')[0], op.publicKey, {
           issuer,
