@@ -276,7 +276,7 @@ impl ClientAssertionKey {
             || (fapi
                 && claims
                     .nbf
-                    .is_some_and(|nbf| nbf > now.saturating_add(10) || nbf > claims.exp))
+                    .is_some_and(|nbf| nbf > now.saturating_add(10) || nbf >= claims.exp))
             || claims.jti.is_empty()
             || claims.jti.len() > 256
             || claims.jti.bytes().any(|byte| byte.is_ascii_control())

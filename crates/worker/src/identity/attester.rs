@@ -92,14 +92,10 @@ fn policy(ctx: &RouteContext<()>, client: &str) -> worker::Result<Policy> {
         return Err(server_error());
     }
     let clients: Vec<Client> = serde_json::from_str(&raw).map_err(|_| server_error())?;
-    let mut ids = std::collections::HashSet::new();
-    if clients.is_empty()
-        || clients.len() > 32
+    // A single signing authority cannot issue unlabelled key attestations across distinct verifier policies.
+    if clients.len() != 1
         || clients.iter().any(|c| {
-            c.client_id.is_empty()
-                || c.client_id.len() > 256
-                || !ids.insert(&c.client_id)
-                || !valid_id(&c.verifier_policy_hash)
+            c.client_id.is_empty() || c.client_id.len() > 256 || !valid_id(&c.verifier_policy_hash)
         })
     {
         return Err(server_error());

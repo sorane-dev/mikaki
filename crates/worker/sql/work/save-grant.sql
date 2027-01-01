@@ -7,4 +7,5 @@ WHERE w.digest=json_extract(?1,'$.data.request') AND t.revision=json_extract(?1,
   WHERE b.request_digest=w.digest AND b.disclosure_digest=?3))
  AND EXISTS(SELECT 1 FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id
   JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id AND c.active=1
-  WHERE sx.secret_hash=?2 AND ss.account_id=w.owner_id AND ss.epoch=w.owner_epoch AND ss.revoked=0 AND ss.expires_at>unixepoch())
+  WHERE sx.secret_hash=?2 AND ss.account_id=w.owner_id AND ss.epoch=w.owner_epoch AND ss.revoked=0 AND ss.expires_at>unixepoch()
+   AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=unixepoch()))

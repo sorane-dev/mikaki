@@ -41,9 +41,9 @@ jobs:
           profile: release
       - name: Install pinned BOM validator
         run: |
-          curl -fsSL -o /tmp/cyclonedx https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
-          echo 'bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746  /tmp/cyclonedx' | sha256sum -c -
-          chmod 755 /tmp/cyclonedx
+          curl -fsSL -o "$RUNNER_TEMP/cyclonedx" https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
+          printf 'bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746  %s/cyclonedx\n' "$RUNNER_TEMP" | sha256sum -c -
+          chmod 755 "$RUNNER_TEMP/cyclonedx"
       - name: Build Worker and run passkey preflight
         run: |
           npm run build:policy
@@ -98,17 +98,17 @@ jobs:
           npm sbom --sbom-format=cyclonedx --sbom-type=application > artifacts/supply-chain/npm-build.cdx.json
           node scripts/build_cbom.ts --profile "$RELEASE_PROFILE" > artifacts/supply-chain/worker-crypto.cdx.json
           node scripts/build_cbom.ts --component userinfo-claim-worker > artifacts/supply-chain/userinfo-claim-crypto.cdx.json
-          /tmp/cyclonedx validate --input-file artifacts/supply-chain/worker-rust.cdx.json --input-version v1_5 --fail-on-errors
-          /tmp/cyclonedx validate --input-file artifacts/supply-chain/userinfo-claim-rust.cdx.json --input-version v1_5 --fail-on-errors
-          /tmp/cyclonedx validate --input-file artifacts/supply-chain/npm-build.cdx.json --input-version v1_5 --fail-on-errors
-          /tmp/cyclonedx validate --input-file artifacts/supply-chain/worker-crypto.cdx.json --input-version v1_7 --fail-on-errors
-          /tmp/cyclonedx validate --input-file artifacts/supply-chain/userinfo-claim-crypto.cdx.json --input-version v1_7 --fail-on-errors
+          "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/worker-rust.cdx.json --input-version v1_5 --fail-on-errors
+          "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/userinfo-claim-rust.cdx.json --input-version v1_5 --fail-on-errors
+          "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/npm-build.cdx.json --input-version v1_5 --fail-on-errors
+          "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/worker-crypto.cdx.json --input-version v1_7 --fail-on-errors
+          "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/userinfo-claim-crypto.cdx.json --input-version v1_7 --fail-on-errors
       - name: Archive the built Worker
         run: |
           tar -C crates/worker/build -czf artifacts/mikaki-worker.tar.gz index.js index_bg.wasm package.json worker/shim.mjs worker/service.mjs
           tar -C crates/userinfo-claim-worker/build -czf artifacts/mikaki-userinfo-claim-worker.tar.gz index.js index_bg.wasm package.json worker/shim.mjs
           tar -C artifacts/checkpoint -czf artifacts/mikaki-work-checkpoint.tar.gz worker/checkpoint.mjs
-          tar -C . -czf artifacts/mikaki-docs-rp.tar.gz artifacts/docs-promotion apps/mikaki-docs/dist
+          COPYFILE_DISABLE=1 tar --format=ustar -C . -czf artifacts/mikaki-docs-rp.tar.gz artifacts/docs-promotion apps/mikaki-docs/dist
       - name: Bind release bytes and migrations to the clean source revision
         run: |
           npm run release:inventory -- --profile "$RELEASE_PROFILE"

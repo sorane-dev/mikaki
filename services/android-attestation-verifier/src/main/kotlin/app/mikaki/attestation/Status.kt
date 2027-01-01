@@ -30,13 +30,25 @@ internal class GoogleStatus(
       try {
         require(c.responseCode == 200)
         require(c.contentType?.substringBefore(';')?.trim() == "application/json")
+        val cacheControls =
+          c.headerFields.entries
+            .filter { (key, _) -> key != null && key.equals("Cache-Control", ignoreCase = true) }
+            .flatMap { (_, values) -> values }
         val directives =
-          c.getHeaderField("Cache-Control")?.split(',')?.map { it.trim() } ?: emptyList()
+          (cacheControls.ifEmpty { listOfNotNull(c.getHeaderField("Cache-Control")) }).flatMap {
+            header ->
+            header.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+          }
         require(directives.none { it.equals("no-cache", true) || it.equals("no-store", true) })
         val ages = directives.filter { it.matches(Regex("max-age=[0-9]+")) }
         require(ages.size == 1)
         val seconds = ages.single().substringAfter('=').toLong()
-        val age = c.getHeaderField("Age")?.toLong() ?: 0
+        val ageHeaders =
+          c.headerFields.entries
+            .filter { (key, _) -> key != null && key.equals("Age", ignoreCase = true) }
+            .flatMap { (_, values) -> values }
+        require(ageHeaders.size <= 1)
+        val age = (ageHeaders.singleOrNull() ?: c.getHeaderField("Age"))?.toLong() ?: 0
         require(age >= 0 && seconds > age)
         val until = now.plusSeconds(minOf(maxAge, seconds - age))
         val deadline = System.nanoTime() + java.time.Duration.ofSeconds(4).toNanos()

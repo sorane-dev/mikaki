@@ -6,6 +6,7 @@ use crate::es256::Es256Verification;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidDbscProof;
@@ -89,9 +90,12 @@ fn split_compact(compact: &str) -> Result<(&str, &str, &str), InvalidDbscProof> 
     Ok((h, c, s))
 }
 
-fn validate_claims(
+fn ct_str_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
+}
+
+fn validate_claim_shape(
     claims: &Claims,
-    expected_challenge: &str,
     expected_audience: &str,
     now: u64,
 ) -> Result<(), InvalidDbscProof> {
@@ -102,8 +106,7 @@ fn validate_claims(
         .aud
         .as_deref()
         .is_some_and(|aud| aud != expected_audience)
-        || claims.jti != expected_challenge
-        || expected_challenge.is_empty()
+        || claims.jti.is_empty()
         || claims.jti.len() > 256
         || claims.jti.bytes().any(|b| b.is_ascii_control())
     {
@@ -112,6 +115,13 @@ fn validate_claims(
     if let Some(iat) = claims.iat
         && (iat > now.saturating_add(60) || now > iat.saturating_add(120))
     {
+        return Err(InvalidDbscProof);
+    }
+    Ok(())
+}
+
+fn validate_challenge(jti: &str, expected_challenge: &str) -> Result<(), InvalidDbscProof> {
+    if expected_challenge.is_empty() || !ct_str_eq(jti, expected_challenge) {
         return Err(InvalidDbscProof);
     }
     Ok(())
@@ -132,11 +142,13 @@ fn parse_dbsc_registration(
         .any(|key| header.extensions.contains_key(*key))
         || header.alg != "ES256"
         || header.typ != "dbsc+jwt"
+        || claims.sub.is_some()
     {
         return Err(InvalidDbscProof);
     }
 
-    validate_claims(&claims, expected_challenge, expected_audience, now)?;
+    validate_claim_shape(&claims, expected_audience, now)?;
+    validate_challenge(&claims.jti, expected_challenge)?;
 
     if claims.key.is_some() && header.jwk.is_some() {
         return Err(InvalidDbscProof);
@@ -217,7 +229,6 @@ pub fn verify_dbsc_registration(
 
 fn parse_dbsc_refresh(
     compact: &str,
-    expected_challenge: &str,
     sec1_public_key: &[u8],
     expected_audience: &str,
     expected_session: &str,
@@ -232,11 +243,13 @@ fn parse_dbsc_refresh(
         .any(|key| header.extensions.contains_key(*key))
         || header.alg != "ES256"
         || header.typ != "dbsc+jwt"
+        || header.jwk.is_some()
+        || claims.key.is_some()
     {
         return Err(InvalidDbscProof);
     }
 
-    validate_claims(&claims, expected_challenge, expected_audience, now)?;
+    validate_claim_shape(&claims, expected_audience, now)?;
     // Chrome sends the session ID in Sec-Secure-Session-Id; the caller binds
     // both the stored verification key and the consumed challenge to that ID.
     if claims
@@ -271,16 +284,18 @@ pub async fn verify_dbsc_refresh_async(
 ) -> Result<DbscRefreshProof, InvalidDbscProof> {
     let (verification, proof) = parse_dbsc_refresh(
         compact,
-        expected_challenge,
         sec1_public_key,
         expected_audience,
         expected_session,
         now,
     )?;
+    // Verify ECDSA signature before comparing the secret challenge so unauthenticated
+    // callers cannot use signature latency as a pre-signature challenge oracle.
     verification
         .verify_async()
         .await
         .map_err(|_| InvalidDbscProof)?;
+    validate_challenge(&proof.challenge, expected_challenge)?;
     Ok(proof)
 }
 
@@ -295,7 +310,6 @@ pub fn verify_dbsc_refresh(
 ) -> Result<DbscRefreshProof, InvalidDbscProof> {
     let (verification, proof) = parse_dbsc_refresh(
         compact,
-        expected_challenge,
         sec1_public_key,
         expected_audience,
         expected_session,
@@ -304,5 +318,6 @@ pub fn verify_dbsc_refresh(
     verification
         .verify_reference()
         .map_err(|_| InvalidDbscProof)?;
+    validate_challenge(&proof.challenge, expected_challenge)?;
     Ok(proof)
 }

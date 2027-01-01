@@ -222,8 +222,20 @@ pub fn verify_reader_chain(
         .iter()
         .map(|s| decode_certificate(s))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut root_path_lens = Vec::with_capacity(roots.len());
     for cert in &roots {
         let root = check_certificate(cert, Some(now), true)?;
+        let bc_ext = root
+            .tbs_certificate()
+            .extensions()
+            .and_then(|es| {
+                es.iter()
+                    .find(|e| e.extn_id == ObjectIdentifier::new_unwrap("2.5.29.19"))
+            })
+            .ok_or("invalid_certificate_chain")?;
+        let bc = BasicConstraints::from_der(bc_ext.extn_value.as_bytes())
+            .map_err(|_| "invalid_certificate_chain")?;
+        root_path_lens.push(bc.path_len_constraint);
         deadline = deadline.min(
             root.tbs_certificate()
                 .validity()
@@ -290,24 +302,39 @@ pub fn verify_reader_chain(
     } else {
         None
     };
-    cert.verify_for_usage(
-        &[&P256Sha256],
-        &anchors,
-        &intermediates,
-        UnixTime::since_unix_epoch(Duration::from_secs(now)),
-        webpki::KeyUsage::required_if_present(READER_EKU.as_bytes()),
-        revocation,
-        None,
-    )
-    .map_err(|error| match error {
-        webpki::Error::CertRevoked => "certificate_revoked",
-        webpki::Error::UnknownRevocationStatus => "certificate_status_unknown",
-        webpki::Error::CrlExpired { .. } => "crl_expired",
-        webpki::Error::InvalidCrlSignatureForPublicKey | webpki::Error::IssuerNotCrlSigner => {
-            "invalid_crl"
-        }
-        _ => "untrusted_certificate_chain",
-    })?;
+    let verified = cert
+        .verify_for_usage(
+            &[&P256Sha256],
+            &anchors,
+            &intermediates,
+            UnixTime::since_unix_epoch(Duration::from_secs(now)),
+            webpki::KeyUsage::required_if_present(READER_EKU.as_bytes()),
+            revocation,
+            None,
+        )
+        .map_err(|error| match error {
+            webpki::Error::CertRevoked => "certificate_revoked",
+            webpki::Error::UnknownRevocationStatus => "certificate_status_unknown",
+            webpki::Error::CrlExpired { .. } => "crl_expired",
+            webpki::Error::InvalidCrlSignatureForPublicKey | webpki::Error::IssuerNotCrlSigner => {
+                "invalid_crl"
+            }
+            _ => "untrusted_certificate_chain",
+        })?;
+    let sub_cas = verified.intermediate_certificates().count();
+    let matched_path_len = anchors
+        .iter()
+        .zip(root_path_lens.iter())
+        .find(|(anchor, _)| {
+            anchor.subject.as_ref() == verified.anchor().subject.as_ref()
+                && anchor.subject_public_key_info.as_ref()
+                    == verified.anchor().subject_public_key_info.as_ref()
+        })
+        .ok_or("untrusted_certificate_chain")?
+        .1;
+    if matched_path_len.is_some_and(|max| sub_cas > usize::from(max)) {
+        return Err("untrusted_certificate_chain");
+    }
     if let Some(name) = &policy.dns_name {
         let san = leaf
             .tbs_certificate()
@@ -368,6 +395,7 @@ pub fn verify_attester_chain(
         .collect::<Result<Vec<_>, _>>()?;
     let mut seen = HashSet::new();
     let mut deadline = u64::MAX;
+    let mut root_path_lens = Vec::with_capacity(roots.len());
     for (index, bytes) in chain.iter().chain(roots.iter()).enumerate() {
         if !seen.insert(bytes) {
             return Err("invalid_certificate_chain");
@@ -379,6 +407,19 @@ pub fn verify_attester_chain(
             .is_some_and(|es| es.iter().any(|e| e.extn_id.to_string() == "2.5.29.37"))
         {
             return Err("unsupported_attester_eku");
+        }
+        if index >= chain.len() {
+            let bc_ext = cert
+                .tbs_certificate()
+                .extensions()
+                .and_then(|es| {
+                    es.iter()
+                        .find(|e| e.extn_id == ObjectIdentifier::new_unwrap("2.5.29.19"))
+                })
+                .ok_or("invalid_certificate_chain")?;
+            let bc = BasicConstraints::from_der(bc_ext.extn_value.as_bytes())
+                .map_err(|_| "invalid_certificate_chain")?;
+            root_path_lens.push(bc.path_len_constraint);
         }
         deadline = deadline.min(
             cert.tbs_certificate()
@@ -415,16 +456,31 @@ pub fn verify_attester_chain(
         .iter()
         .map(|c| CertificateDer::from(c.as_slice()))
         .collect();
-    cert.verify_for_usage(
-        &[&P256Sha256],
-        &anchors,
-        &intermediates,
-        UnixTime::since_unix_epoch(Duration::from_secs(now)),
-        webpki::KeyUsage::client_auth(),
-        None,
-        None,
-    )
-    .map_err(|_| "untrusted_certificate_chain")?;
+    let verified = cert
+        .verify_for_usage(
+            &[&P256Sha256],
+            &anchors,
+            &intermediates,
+            UnixTime::since_unix_epoch(Duration::from_secs(now)),
+            webpki::KeyUsage::client_auth(),
+            None,
+            None,
+        )
+        .map_err(|_| "untrusted_certificate_chain")?;
+    let sub_cas = verified.intermediate_certificates().count();
+    let matched_path_len = anchors
+        .iter()
+        .zip(root_path_lens.iter())
+        .find(|(anchor, _)| {
+            anchor.subject.as_ref() == verified.anchor().subject.as_ref()
+                && anchor.subject_public_key_info.as_ref()
+                    == verified.anchor().subject_public_key_info.as_ref()
+        })
+        .ok_or("untrusted_certificate_chain")?
+        .1;
+    if matched_path_len.is_some_and(|max| sub_cas > usize::from(max)) {
+        return Err("untrusted_certificate_chain");
+    }
     Ok((key, deadline))
 }
 

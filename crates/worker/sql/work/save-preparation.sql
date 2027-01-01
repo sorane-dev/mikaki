@@ -10,4 +10,5 @@ WHERE EXISTS(SELECT 1 FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.ss
  JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id AND c.active=1
  JOIN account_security a ON a.account_id=ss.account_id AND a.active=1 AND a.epoch=ss.epoch
  WHERE sx.secret_hash=?2 AND ss.account_id=json_extract(?1,'$.data.plan.binding.owner')
- AND ss.epoch=json_extract(?1,'$.data.plan.binding.owner_epoch') AND ss.revoked=0 AND ss.expires_at>unixepoch())
+ AND ss.epoch=json_extract(?1,'$.data.plan.binding.owner_epoch') AND ss.revoked=0 AND ss.expires_at>unixepoch()
+ AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=unixepoch()))

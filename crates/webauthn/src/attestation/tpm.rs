@@ -39,8 +39,12 @@ impl<'a> Reader<'a> {
     fn scheme(&mut self) -> Result<()> {
         match self.u16()? {
             0x10 => Ok(()),
-            0x14 | 0x16 | 0x18 | 0x19 => {
+            0x14 | 0x16 | 0x18 => {
                 self.take(2)?;
+                Ok(())
+            }
+            0x19 => {
+                self.take(4)?;
                 Ok(())
             }
             _ => Err(Invalid::Tpm),
@@ -55,13 +59,20 @@ fn digest(alg: u16, data: &[u8]) -> Result<Vec<u8>> {
         _ => Err(Invalid::Tpm),
     }
 }
-pub(super) fn verify(s: &Value, key: &PublicKey, signed: &[u8], cert: &Certificate) -> Result<()> {
+pub(super) fn verify(
+    s: &Value,
+    key: &PublicKey,
+    signed: &[u8],
+    cert: &Certificate,
+    allow_sha1: bool,
+) -> Result<()> {
     let public = bytes(s, "pubArea")?;
     let info = bytes(s, "certInfo")?;
     let alg = algorithm(s)?;
     let mut p = Reader(public);
     let kind = p.u16()?;
     let name_alg = p.u16()?;
+    require(allow_sha1 || (alg != -65535 && name_alg != 4))?;
     p.take(4)?;
     p.blob()?;
     p.symmetric()?;

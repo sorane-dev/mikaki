@@ -133,17 +133,20 @@ fn trusted(
     .iter()
     .map(|b| format!("{b:02x}"))
     .collect::<String>();
-    let entry = trust
+    let matching: Vec<_> = trust
         .entries
         .iter()
-        .find(|m| {
+        .filter(|m| {
             if u2f {
                 m.key_ids.contains(&key_id)
             } else {
                 m.aaguid == aaguid
             }
         })
-        .ok_or(Invalid::Trust)?;
+        .collect();
+    // Reject duplicate entries so an earlier allowed entry can never shadow a revocation.
+    ensure(matching.len() == 1, Invalid::Trust)?;
+    let entry = matching[0];
     ensure(entry.allowed, Invalid::Revoked)?;
     ensure(
         entry
@@ -231,6 +234,7 @@ pub(super) fn verify(
             let sig = bytes(statement, "sig")?;
             if text_field(statement, "x5c").is_ok() {
                 require(map.len() == 3)?;
+                require(alg != -65535 || ctx.algorithms.contains(&-65535))?;
                 let chain = certs(statement)?;
                 let (cert, trust) = trusted(ctx, data, &chain, false)?;
                 packed_subject(&cert)?;
@@ -286,7 +290,13 @@ pub(super) fn verify(
             let chain = certs(statement)?;
             let (cert, trust) = trusted(ctx, data, &chain, false)?;
             aaguid(&cert, data)?;
-            tpm::verify(statement, key, &signed, &cert)?;
+            tpm::verify(
+                statement,
+                key,
+                &signed,
+                &cert,
+                ctx.algorithms.contains(&-65535),
+            )?;
             ("tpm", "trusted", Some(trust))
         }
         _ => return Err(Invalid::Attestation),

@@ -20,6 +20,7 @@ import (
 )
 
 var mikakiAttesterKey *ecdsa.PrivateKey
+var mikakiDPoPKey *ecdsa.PrivateKey
 var mikakiAttesterChain []*x509.Certificate
 
 func (w *Wallet) mikakiProbeKeyAttestations(a credentialRequestAttempt, proofs credentialProofs) error {
@@ -136,6 +137,10 @@ func mikakiFixtureJWTProof() bool {
 	return mikakiAttesterKey != nil && os.Getenv("MIKAKI_EUDI_ATTESTER_PROOF") == "jwt"
 }
 
+func mikakiDPoPKeyMaterial() *ecdsa.PrivateKey {
+	return mikakiDPoPKey
+}
+
 func mikakiAttestationMaterial(w *Wallet) (*ecdsa.PrivateKey, []*x509.Certificate) {
 	if w == nil {
 		return nil, nil
@@ -182,6 +187,7 @@ func init() {
 	}
 	caKey := key("ca")
 	mikakiAttesterKey = key("attester")
+	mikakiDPoPKey = key("dpop")
 	serial := func() *big.Int {
 		n, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 		must(err)

@@ -121,9 +121,6 @@ fn verify_keys(
     }
     let h: Header = serde_json::from_slice(&decode(parts[0])?).map_err(|_| "invalid_proof")?;
     let c: Claims = serde_json::from_slice(&decode(parts[1])?).map_err(|_| "invalid_proof")?;
-    if c.nonce != nonce {
-        return Err("invalid_nonce");
-    }
     if h.alg != "ES256"
         || h.typ != "key-attestation+jwt"
         || h.x5c.is_empty()
@@ -156,6 +153,9 @@ fn verify_keys(
     let sig = Signature::from_slice(&decode(parts[2])?).map_err(|_| "invalid_proof")?;
     key.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig)
         .map_err(|_| "invalid_proof")?;
+    if c.nonce != nonce {
+        return Err("invalid_nonce");
+    }
     let mut seen = std::collections::HashSet::new();
     let mut holders = Vec::with_capacity(c.attested_keys.len());
     for Key(holder) in c.attested_keys {

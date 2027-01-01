@@ -1019,6 +1019,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "sha2",
+ "subtle",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",

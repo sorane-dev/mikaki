@@ -5,6 +5,8 @@ use mikaki_identity::passport::{self as model, credential as profile};
 
 pub(super) fn enabled(ctx: &RouteContext<()>) -> bool {
     super::enabled(ctx)
+        && super::issuance_enabled(ctx)
+        && !wallet::haip_misconfigured(ctx)
         && ctx
             .env
             .var("IDENTITY_PASSPORT_ENABLED")
@@ -203,7 +205,7 @@ pub(crate) async fn approve_get(req: Request, ctx: RouteContext<()>) -> worker::
         db.prepare("UPDATE identity_passport_transaction SET account_id=?1,epoch=(SELECT epoch FROM account_security WHERE account_id=?1),session_hash=?2,csrf_hash=?3 WHERE tx_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND (session_hash IS NULL OR (session_hash=?2 AND account_id=?1))")
             .bind(&[js(&owner.account_id),js(&owner.secret_hash),js(&hash(&csrf)),js(tx),js(&policy_hash),js(LINK_ONLY_HOLDER)])?.run().await?
     } else {
-        db.prepare("UPDATE identity_passport_transaction SET account_id=?1,epoch=(SELECT epoch FROM account_security WHERE account_id=?1),session_hash=?2,csrf_hash=?3 WHERE tx_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND (session_hash IS NULL OR (session_hash=?2 AND account_id=?1))")
+        db.prepare("UPDATE identity_passport_transaction SET account_id=?1,epoch=(SELECT epoch FROM account_security WHERE account_id=?1),session_hash=?2,csrf_hash=?3 WHERE tx_id=?4 AND haip=0 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND (session_hash IS NULL OR (session_hash=?2 AND account_id=?1))")
             .bind(&[js(&owner.account_id),js(&owner.secret_hash),js(&hash(&csrf)),js(tx),js(&policy_hash)])?.run().await?
     };
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
@@ -363,7 +365,7 @@ pub(crate) async fn approve_post(
         let document_json = serde_json::to_string(&document)?;
         let results = db
             .batch(vec![
-                db.prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL,projection_json='{}',evidence_hash='' WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch) RETURNING tx_id")
+                db.prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL,projection_json='{}',evidence_hash='' WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id JOIN account_security a ON a.account_id=ss.account_id JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id WHERE sx.secret_hash=?3 AND ss.account_id=identity_passport_transaction.account_id AND ss.revoked=0 AND ss.expires_at>unixepoch() AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=unixepoch()) AND a.active=1 AND a.epoch=ss.epoch AND a.epoch=identity_passport_transaction.epoch AND c.active=1) RETURNING tx_id")
                     .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER)])?,
                 db.prepare("INSERT INTO identity_transaction(tx_id,poll_hash,holder_json,document_json,policy_hash,created_at,expires_at,state,account_id,epoch,session_hash) SELECT tx_id,tx_id,?6,?7,?8,created_at,expires_at,'pending',account_id,epoch,session_hash FROM identity_passport_transaction WHERE tx_id=?1 AND state='approved' AND csrf_hash IS NULL AND holder_json=?6 AND account_id=?4 AND session_hash=?3 AND NOT EXISTS(SELECT 1 FROM identity_transaction WHERE tx_id=?1)")
                     .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(LINK_ONLY_HOLDER),js(&document_json),js(&doc_policy_hash)])?,
@@ -390,14 +392,22 @@ pub(crate) async fn approve_post(
         );
     }
     let r = db
-        .prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+        .prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL WHERE tx_id=?1 AND haip=0 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id JOIN account_security a ON a.account_id=ss.account_id JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id WHERE sx.secret_hash=?3 AND ss.account_id=identity_passport_transaction.account_id AND ss.revoked=0 AND ss.expires_at>unixepoch() AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=unixepoch()) AND a.active=1 AND a.epoch=ss.epoch AND a.epoch=identity_passport_transaction.epoch AND c.active=1)")
         .bind(&[js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_fingerprint),js(&pending.holder_json)])?
         .run()
         .await?;
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return error(409, "transaction_unavailable");
     }
-    Response::builder().with_header("Cache-Control","no-store")?.from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>操作完了</title><p>操作が完了しました。Mikakiアプリに戻って受取操作を続けてください。</p></html>")
+    Response::builder()
+        .with_header("Cache-Control", "no-store")?
+        .with_header("Referrer-Policy", "no-referrer")?
+        .with_header("X-Content-Type-Options", "nosniff")?
+        .with_header(
+            "Content-Security-Policy",
+            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        )?
+        .from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>操作完了</title><p>操作が完了しました。Mikakiアプリに戻って受取操作を続けてください。</p></html>")
 }
 pub(crate) async fn poll(mut req: Request, ctx: RouteContext<()>) -> worker::Result<Response> {
     if !enabled(&ctx) || wallet::haip(&ctx) {
@@ -413,7 +423,7 @@ pub(crate) async fn poll(mut req: Request, ctx: RouteContext<()>) -> worker::Res
         return error(400, "invalid_request");
     }
     let db = ctx.env.d1("DB")?;
-    let row=db.prepare("SELECT tx_id,holder_json,projection_json,evidence_hash,policy_hash,expires_at,evidence_until,state,haip,client_id,dpop_jkt FROM identity_passport_transaction WHERE tx_id=?1 AND poll_hash=?2 AND expires_at>unixepoch()").bind(&[js(&body.transaction_id),js(&hash(&body.poll_secret))])?.first::<PassportRow>(None).await?;
+    let row=db.prepare("SELECT tx_id,holder_json,projection_json,evidence_hash,policy_hash,expires_at,evidence_until,state,haip,client_id,dpop_jkt FROM identity_passport_transaction WHERE tx_id=?1 AND haip=0 AND poll_hash=?2 AND expires_at>unixepoch()").bind(&[js(&body.transaction_id),js(&hash(&body.poll_secret))])?.first::<PassportRow>(None).await?;
     let Some(row) = row else {
         return error(404, "transaction_unavailable");
     };
@@ -430,7 +440,7 @@ pub(crate) async fn poll(mut req: Request, ctx: RouteContext<()>) -> worker::Res
         return error(409, "transaction_consumed");
     }
     let code = random()?;
-    let r=db.prepare("UPDATE identity_passport_transaction SET state='offered',offer_hash=?1,expires_at=min(expires_at,unixepoch()+90) WHERE tx_id=?2 AND poll_hash=?3 AND state='approved' AND expires_at>unixepoch() AND policy_hash=?4 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+    let r=db.prepare("UPDATE identity_passport_transaction SET state='offered',offer_hash=?1,expires_at=min(expires_at,unixepoch()+90) WHERE tx_id=?2 AND haip=0 AND poll_hash=?3 AND state='approved' AND expires_at>unixepoch() AND policy_hash=?4 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
         .bind(&[js(&hash(&code)),js(&row.tx_id),js(&hash(&body.poll_secret)),js(&policy(&ctx)?.fingerprint())])?.run().await?;
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return error(409, "transaction_consumed");
@@ -448,7 +458,7 @@ pub(super) async fn token_if_present(
     }
     let db = ctx.env.d1("DB")?;
     if db
-        .prepare("SELECT tx_id FROM identity_passport_transaction WHERE offer_hash=?1")
+        .prepare("SELECT tx_id FROM identity_passport_transaction WHERE offer_hash=?1 AND haip=0")
         .bind(&[js(&hash(code))])?
         .first::<Value>(None)
         .await?
@@ -457,7 +467,7 @@ pub(super) async fn token_if_present(
         return Ok(None);
     }
     let access = random()?;
-    let r=db.prepare("UPDATE identity_passport_transaction SET state='token',offer_hash=NULL,access_hash=?1,token_expires_at=min(expires_at,unixepoch()+120) WHERE offer_hash=?2 AND state='offered' AND expires_at>unixepoch() AND policy_hash=?3 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
+    let r=db.prepare("UPDATE identity_passport_transaction SET state='token',offer_hash=NULL,access_hash=?1,token_expires_at=min(expires_at,unixepoch()+120) WHERE offer_hash=?2 AND haip=0 AND state='offered' AND expires_at>unixepoch() AND policy_hash=?3 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
         .bind(&[js(&hash(&access)),js(&hash(code)),js(&policy(ctx)?.fingerprint())])?.run().await?;
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return Ok(Some(error(400, "invalid_grant")?));
@@ -542,7 +552,14 @@ pub(super) async fn credential(
             issuance::verify_attested_wallet_proof(proof, &iss, &nonce, client, &trust, time)
         };
         match verified {
-            Ok(v) => v,
+            Ok((holder, expires_at)) => {
+                if row.dpop_jkt.as_deref()
+                    == Some(holder.thumbprint().map_err(|_| server_error())?.as_str())
+                {
+                    return error(400, "invalid_proof");
+                }
+                (holder, expires_at)
+            }
             Err(_) => return error(400, "invalid_proof"),
         }
     } else {

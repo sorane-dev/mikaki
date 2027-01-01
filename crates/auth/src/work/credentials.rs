@@ -8,20 +8,22 @@ pub struct WrappingKey {
     bytes: Zeroizing<[u8; 32]>,
 }
 
-fn decode(value: &str) -> Result<Vec<u8>, Denied> {
-    let bytes = URL_SAFE_NO_PAD
-        .decode(value)
-        .map_err(|_| Denied::InvalidInput)?;
-    if URL_SAFE_NO_PAD.encode(&bytes) != value {
+fn decode_secret(value: &str) -> Result<Zeroizing<Vec<u8>>, Denied> {
+    let bytes = Zeroizing::new(
+        URL_SAFE_NO_PAD
+            .decode(value)
+            .map_err(|_| Denied::InvalidInput)?,
+    );
+    let canonical = Zeroizing::new(URL_SAFE_NO_PAD.encode(&*bytes));
+    if canonical.as_str() != value {
         return Err(Denied::InvalidInput);
     }
     Ok(bytes)
 }
-
 impl WrappingKey {
     pub fn from_service_secret(version: u64, secret: &str) -> Result<Self, Denied> {
         stored_number(version, false)?;
-        let bytes = Zeroizing::new(decode(secret)?);
+        let bytes = decode_secret(secret)?;
         if bytes.len() != 32 {
             return Err(Denied::InvalidInput);
         }

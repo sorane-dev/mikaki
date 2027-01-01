@@ -111,7 +111,9 @@ pub async fn revoke_record(
              JOIN credential cr ON cr.credential_id=ss.credential_id \
                AND cr.account_id=ss.account_id \
              WHERE sx.secret_hash=?5 AND ss.account_id=?2 AND ss.revoked=0 \
-               AND ss.expires_at>?1 AND a.active=1 AND a.epoch=ss.epoch AND cr.active=1)",
+               AND ss.expires_at>?1 \
+               AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=?1) \
+               AND a.active=1 AND a.epoch=ss.epoch AND cr.active=1)",
         )
         .bind(&[
             JsValue::from_f64(now as f64),
@@ -120,12 +122,13 @@ pub async fn revoke_record(
             JsValue::from_f64(expected as f64),
             JsValue::from_str(&owner.secret_hash),
         ])?;
+    let guard_key = crate::passkey_login::hash(&format!("{}:{operation}", owner.account_id));
     let guard = db
         .prepare(
             "INSERT INTO vault_claim_release_atomic_guard(operation_id,passed) \
          VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)",
         )
-        .bind(&[JsValue::from_str(&operation)])?;
+        .bind(&[JsValue::from_str(&guard_key)])?;
     let audit_statement = db
         .prepare(
             "INSERT INTO vault_claim_release_audit \
@@ -146,8 +149,11 @@ pub async fn revoke_record(
             JsValue::from_f64(now as f64),
             JsValue::from_f64((expected + 1) as f64),
         ])?;
+    let cleanup = db
+        .prepare("DELETE FROM vault_claim_release_atomic_guard WHERE operation_id=?1")
+        .bind(&[JsValue::from_str(&guard_key)])?;
     if db
-        .batch(vec![statement, guard, audit_statement])
+        .batch(vec![statement, guard, audit_statement, cleanup])
         .await
         .is_err()
     {
@@ -258,13 +264,28 @@ pub async fn grant_record(
                 .replace("{LIVE_SOURCE}", crate::vault_record_sharing::LIVE_SOURCE),
         )
         .bind(&params)?;
-    let guard=db.prepare("INSERT INTO vault_claim_release_atomic_guard(operation_id,passed) VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)").bind(&[JsValue::from_str(&operation)])?;
+    let guard_key = crate::passkey_login::hash(&format!("{}:{operation}", owner.account_id));
+    let audit_guard_key =
+        crate::passkey_login::hash(&format!("{}:{operation}:audit", owner.account_id));
+    let guard=db.prepare("INSERT INTO vault_claim_release_atomic_guard(operation_id,passed) VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)").bind(&[JsValue::from_str(&guard_key)])?;
     let source_json =
         serde_json::json!({"source":value.source,"authority":value.authority}).to_string();
     let audit_statement=db.prepare("INSERT INTO vault_claim_release_audit(account_id,operation_id,request_hash,client_id,claim,action,release_version,occurred_at,source_storage_version,source_json) SELECT ?1,?2,?3,?4,'name','grant',version,unixepoch(),2,?5 FROM vault_claim_release WHERE account_id=?1 AND client_id=?4 AND claim='name' AND status='active' AND source_storage_version=2").bind(&[JsValue::from_str(&owner.account_id),JsValue::from_str(&operation),JsValue::from_str(&hash),JsValue::from_str(&value.client_id),JsValue::from_str(&source_json)])?;
-    let audit_guard=db.prepare("INSERT INTO vault_claim_release_atomic_guard(operation_id,passed) VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)").bind(&[JsValue::from_str(&format!("{operation}:audit"))])?;
+    let audit_guard=db.prepare("INSERT INTO vault_claim_release_atomic_guard(operation_id,passed) VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)").bind(&[JsValue::from_str(&audit_guard_key)])?;
+    let cleanup = db
+        .prepare("DELETE FROM vault_claim_release_atomic_guard WHERE operation_id IN (?1,?2)")
+        .bind(&[
+            JsValue::from_str(&guard_key),
+            JsValue::from_str(&audit_guard_key),
+        ])?;
     if db
-        .batch(vec![statement, guard, audit_statement, audit_guard])
+        .batch(vec![
+            statement,
+            guard,
+            audit_statement,
+            audit_guard,
+            cleanup,
+        ])
         .await
         .is_err()
     {

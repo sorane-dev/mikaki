@@ -11,7 +11,15 @@ import {
   type JsonWebKeyInput,
   type KeyObject,
 } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -36,8 +44,20 @@ export function prepareIdentityLabPki(
   caOutput: string,
   baseUrl = 'http://localhost:8080',
 ) {
-  assert.equal(statSync(issuerKeyFile).mode & 0o077, 0, 'Issuer key must remain private');
-  const issuerJwk = JSON.parse(readFileSync(issuerKeyFile, 'utf8')) as JsonWebKeyInput['key'] & {
+  const fd = openSync(
+    issuerKeyFile,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  let issuerRaw: string;
+  try {
+    const info = fstatSync(fd);
+    assert.ok(info.isFile() && info.size <= 65536, 'Issuer key must be a bounded regular file');
+    assert.equal(info.mode & 0o077, 0, 'Issuer key must remain private');
+    issuerRaw = readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+  const issuerJwk = JSON.parse(issuerRaw) as JsonWebKeyInput['key'] & {
     kid: string;
     [key: string]: unknown;
   };

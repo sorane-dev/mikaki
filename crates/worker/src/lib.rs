@@ -774,9 +774,10 @@ fn authorization_par_error_page(
     worker::Response::builder()
         .with_status(400)
         .with_header("Cache-Control", "no-store")?
+        .with_header("X-Content-Type-Options", "nosniff")?
         .with_header(
             "Content-Security-Policy",
-            "default-src 'none'; img-src 'self'; frame-ancestors 'none'",
+            "default-src 'none'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )?
         .with_header("Referrer-Policy", "no-referrer")?
         .from_html(html)
@@ -1011,9 +1012,11 @@ async fn authorize_route(
         return worker::Response::builder()
             .with_status(400)
             .with_header("Cache-Control", "no-store")?
+            .with_header("X-Content-Type-Options", "nosniff")?
+            .with_header("Referrer-Policy", "no-referrer")?
             .with_header(
                 "Content-Security-Policy",
-                "default-src 'none'; img-src 'self'; frame-ancestors 'none'",
+                "default-src 'none'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
             )?
             .from_html(html);
     };
@@ -2358,7 +2361,6 @@ pub async fn main(
         .post_async("/account/email/confirm", verified_email::confirm)
         .post_async("/account/email/release", verified_email::release)
         .post_async("/account/email/remove", verified_email::remove)
-        .get_async("/dbsc/challenge", dbsc::challenge_endpoint)
         .post_async("/dbsc/register", dbsc::register)
         .post_async("/dbsc/refresh", dbsc::refresh)
         .post_async("/native/session", native_session::session)
@@ -2586,9 +2588,11 @@ pub async fn scheduled(
     if logout_delivery::run_due(&env).await.is_err() {
         worker::console_error!("{{\"event\":\"logout_delivery_failure\"}}");
     }
-    if event.cron() == "* * * * *" {
-        vault_owner_records::collect(&env, event.schedule() as u64)
+    if event.cron() == "* * * * *"
+        && vault_owner_records::collect(&env, event.schedule() as u64)
             .await
-            .expect("Owner record garbage collection failed");
+            .is_err()
+    {
+        worker::console_error!("{{\"event\":\"owner_record_gc_failure\"}}");
     }
 }

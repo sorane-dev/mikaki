@@ -59,6 +59,20 @@ pub async fn check(
 ) -> worker::Result<worker::Response> {
     let issuer = enrollment::issuer(&context)?;
     let endpoint = format!("{issuer}/session/check");
+    if request.url()?.as_str() != endpoint {
+        return reject(400);
+    }
+    let media_type = request.headers().get("Content-Type")?.map(|value| {
+        value
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+    });
+    if media_type.as_deref() != Some("application/json") {
+        return reject(415);
+    }
     let db = context.env.d1("DB")?;
     let runtime = WorkerRuntimePolicy::from_db(&db).await?;
     let body = read_bounded_body(&mut request, runtime.form_body_bytes).await?;

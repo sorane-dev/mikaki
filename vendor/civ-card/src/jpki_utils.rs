@@ -136,6 +136,9 @@ pub fn parse_jpki_flat_tlv(data: &[u8]) -> Vec<BerTlv> {
             len = first_len_byte as usize;
         } else {
             let len_bytes_count = (first_len_byte & 0x7F) as usize;
+            if len_bytes_count == 0 || len_bytes_count > 4 {
+                break;
+            }
             for _ in 0..len_bytes_count {
                 if i >= data.len() {
                     break;
@@ -145,7 +148,7 @@ pub fn parse_jpki_flat_tlv(data: &[u8]) -> Vec<BerTlv> {
             }
         }
 
-        if i + len > data.len() {
+        if i.checked_add(len).is_none_or(|end| end > data.len()) {
             let remaining = data.len().saturating_sub(i);
             let value = data[i..i + remaining].to_vec();
             tlvs.push(BerTlv {
@@ -171,6 +174,13 @@ pub fn parse_jpki_flat_tlv(data: &[u8]) -> Vec<BerTlv> {
 /// Extract face photo from JPKI surface data.
 /// Looks for tag DF27 which contains the JPEG2000 image data.
 pub fn extract_face_photo(data: &[u8]) -> Option<Vec<u8>> {
+    extract_face_photo_depth(data, 0)
+}
+
+fn extract_face_photo_depth(data: &[u8], depth: usize) -> Option<Vec<u8>> {
+    if depth >= 32 {
+        return None;
+    }
     let mut i = 0;
     while i + 2 <= data.len() {
         let b1 = data[i];
@@ -211,7 +221,7 @@ pub fn extract_face_photo(data: &[u8]) -> Option<Vec<u8>> {
             i += 3;
         }
 
-        if i + value_len > data.len() {
+        if i.checked_add(value_len).is_none_or(|end| end > data.len()) {
             break;
         }
 
@@ -222,7 +232,7 @@ pub fn extract_face_photo(data: &[u8]) -> Option<Vec<u8>> {
 
         // Recurse into container tags
         if tag == 0xDF20 || tag == 0xFF20 || tag == 0xDF21 || tag == 0xFF21 {
-            if let Some(found) = extract_face_photo(&data[i..i + value_len]) {
+            if let Some(found) = extract_face_photo_depth(&data[i..i + value_len], depth + 1) {
                 return Some(found);
             }
         }

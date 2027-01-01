@@ -19,9 +19,12 @@ pub(super) async fn get(
         ),
         _ => return worker::Response::error("Not found", 404),
     };
-    Ok(worker::Response::builder()
+    let mut builder = worker::Response::builder()
         .with_header("Content-Type", content_type)?
         .with_header("Cache-Control", "public, max-age=3600")?
-        .with_header("X-Content-Type-Options", "nosniff")?
-        .fixed(bytes.to_vec()))
+        .with_header("X-Content-Type-Options", "nosniff")?;
+    if content_type == "image/svg+xml" {
+        builder = builder.with_header("Content-Security-Policy", "default-src 'none'; sandbox")?;
+    }
+    Ok(builder.fixed(bytes.to_vec()))
 }

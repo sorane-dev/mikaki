@@ -38,10 +38,18 @@ pub struct VerifiedMds {
 struct Header {
     alg: String,
     x5c: Vec<String>,
-    x5u: Option<String>,
+    #[serde(default, deserialize_with = "reject_present")]
+    x5u: Option<()>,
     #[serde(default, deserialize_with = "issued_at")]
     iat: Option<u64>,
-    crit: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "reject_present")]
+    crit: Option<()>,
+}
+fn reject_present<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<()>, D::Error> {
+    let _ = serde_json::Value::deserialize(d)?;
+    Err(serde::de::Error::custom("unsupported header parameter"))
 }
 fn issued_at<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<u64>, D::Error> {
     u64::deserialize(d).map(Some)
@@ -99,11 +107,13 @@ pub fn mds_crl_urls_with_profile(jwt: &str, profile: MdsProfile) -> Result<Vec<S
 }
 pub fn verify_mds(input: MdsInput) -> Result<VerifiedMds> {
     let (h, signed, sig) = header(&input.jwt, input.profile)?;
-    require(
-        h.crit.as_ref().is_none_or(Vec::is_empty)
-            && matches!(h.alg.as_str(), "ES256" | "RS256")
-            && h.x5u.is_none(),
-    )?;
+    require(h.crit.is_none() && matches!(h.alg.as_str(), "ES256" | "RS256") && h.x5u.is_none())?;
+    if input.profile == MdsProfile::Mds311 {
+        require(
+            h.iat
+                .is_some_and(|at| at > 0 && at <= input.now.saturating_add(300)),
+        )?;
+    }
     let certs = chain(&h)?;
     let anchor =
         x509_cert::spki::SubjectPublicKeyInfoOwned::from_der(&decode(&input.anchor_spki, 2048)?)
@@ -184,6 +194,16 @@ pub fn verify_mds(input: MdsInput) -> Result<VerifiedMds> {
             )?;
             ensure(
                 t.revoked_certificates.as_ref().is_none_or(|rs| {
+                    rs.iter().all(|r| {
+                        r.crl_entry_extensions
+                            .as_ref()
+                            .is_none_or(|exts| exts.iter().all(|ext| !ext.critical))
+                    })
+                }),
+                Invalid::Crl,
+            )?;
+            ensure(
+                t.revoked_certificates.as_ref().is_none_or(|rs| {
                     rs.iter()
                         .all(|r| &r.serial_number != cert.tbs_certificate().serial_number())
                 }),
@@ -222,6 +242,8 @@ pub fn verify_mds(input: MdsInput) -> Result<VerifiedMds> {
     let list = payload["entries"].as_array().ok_or(Invalid::Metadata)?;
     require(list.len() <= 10000)?;
     let mut entries = vec![];
+    let mut seen_aaguids = std::collections::BTreeSet::new();
+    let mut seen_key_ids = std::collections::BTreeSet::new();
     for e in list {
         let Some(m) = e.get("metadataStatement") else {
             return Err(Invalid::Metadata);
@@ -266,15 +288,20 @@ pub fn verify_mds(input: MdsInput) -> Result<VerifiedMds> {
                     && id.as_bytes()[23] == b'-',
             )?;
             let hex = id.replace('-', "");
-            require(hex.len() == 32 && hex.is_ascii())?;
-            B64.encode(
+            require(hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()))?;
+            let encoded = B64.encode(
                 (0..32)
                     .step_by(2)
                     .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| Invalid::Metadata))
                     .collect::<Result<Vec<_>>>()?,
-            )
+            );
+            require(seen_aaguids.insert(encoded.clone()))?;
+            encoded
         } else {
             require(e.get("aaid").is_none())?;
+            for key_id in &key_ids {
+                require(seen_key_ids.insert(key_id.clone()))?;
+            }
             String::new()
         };
         let roots = m["attestationRootCertificates"]
@@ -357,7 +384,15 @@ pub fn verify_mds(input: MdsInput) -> Result<VerifiedMds> {
 }
 
 fn parse_date(date: &str) -> Result<x509_cert::der::DateTime> {
-    require(date.len() == 10 && date.is_ascii() && &date[4..5] == "-" && &date[7..8] == "-")?;
+    require(
+        date.len() == 10
+            && date.is_ascii()
+            && &date[4..5] == "-"
+            && &date[7..8] == "-"
+            && date[..4].bytes().all(|b| b.is_ascii_digit())
+            && date[5..7].bytes().all(|b| b.is_ascii_digit())
+            && date[8..].bytes().all(|b| b.is_ascii_digit()),
+    )?;
     x509_cert::der::DateTime::new(
         date[..4].parse().map_err(|_| Invalid::Metadata)?,
         date[5..7].parse().map_err(|_| Invalid::Metadata)?,

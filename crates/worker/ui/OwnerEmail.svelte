@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Locale } from './paraglide/runtime.js';
-  let { locale }: { locale: Locale } = $props();
+  import type { OwnerVaultController } from './vault-owner-controller.ts';
+  let {
+    locale,
+    owner,
+    onbusy = () => {},
+  }: {
+    locale: Locale;
+    owner?: OwnerVaultController;
+    onbusy?: (value: boolean) => void;
+  } = $props();
   type Status = {
     email: null | { email: string };
     clients: { client_id: string; released: number }[];
@@ -14,52 +23,119 @@
     message = $state('');
   const ja = $derived(locale === 'ja');
   const abort = new AbortController();
-  async function refresh() {
-    const response = await fetch('/account/email', {
+  function parseStatus(value: unknown): Status {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('status');
+    const obj = value as Record<string, unknown>;
+    const rawEmail = obj['email'];
+    let email: Status['email'] = null;
+    if (rawEmail !== null) {
+      if (
+        !rawEmail ||
+        typeof rawEmail !== 'object' ||
+        Array.isArray(rawEmail) ||
+        typeof (rawEmail as Record<string, unknown>)['email'] !== 'string'
+      )
+        throw new Error('status');
+      email = { email: (rawEmail as Record<string, unknown>)['email'] as string };
+    }
+    const rawClients = obj['clients'];
+    if (!Array.isArray(rawClients)) throw new Error('status');
+    const clients = rawClients.map((entry) => {
+      if (
+        !entry ||
+        typeof entry !== 'object' ||
+        Array.isArray(entry) ||
+        typeof (entry as Record<string, unknown>)['client_id'] !== 'string' ||
+        typeof (entry as Record<string, unknown>)['released'] !== 'number'
+      )
+        throw new Error('status');
+      return {
+        client_id: (entry as Record<string, unknown>)['client_id'] as string,
+        released: (entry as Record<string, unknown>)['released'] as number,
+      };
+    });
+    return { email, clients };
+  }
+  function clearSensitive() {
+    status = null;
+    address = '';
+    code = '';
+    message = '';
+  }
+  function requestSignal(): AbortSignal {
+    return owner ? AbortSignal.any([abort.signal, owner.scope.signal]) : abort.signal;
+  }
+  async function scopedFetch(path: string, init: RequestInit): Promise<Response> {
+    const options: RequestInit = {
+      ...init,
       credentials: 'same-origin',
       cache: 'no-store',
-      signal: abort.signal,
-    });
+      signal: requestSignal(),
+    };
+    return owner ? owner.scope.request(path, options) : fetch(path, options);
+  }
+  async function refresh() {
+    const token = owner?.checkpoint();
+    const response = await scopedFetch('/account/email', {});
+    if (token !== undefined) owner?.assertCurrent(token);
     if (response.status === 404) {
       available = false;
       return;
     }
     if (!response.ok) throw new Error('status');
-    status = (await response.json()) as Status;
+    status = parseStatus(await response.json());
     available = true;
   }
   async function post(path: string, body: object) {
-    const response = await fetch(path, {
+    const token = owner?.checkpoint();
+    if (owner) {
+      await owner.verifyAuthority();
+      owner.assertCurrent(token!);
+    }
+    const response = await scopedFetch(path, {
       method: 'POST',
-      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: abort.signal,
     });
+    if (token !== undefined) owner?.assertCurrent(token);
     if (!response.ok) throw new Error('request');
   }
-  async function run(action: () => Promise<void>, success: string) {
+  async function run(action: () => Promise<void>, success: string, clearCodeOnError = false) {
     if (busy) return;
     busy = true;
+    onbusy(true);
     message = '';
     try {
       await action();
       await refresh();
       message = success;
     } catch {
-      if (!abort.signal.aborted)
+      if (clearCodeOnError) code = '';
+      if (!abort.signal.aborted && !owner?.scope.signal.aborted)
         message = ja
           ? '処理を確認できませんでした。状態を確認して再試行してください。'
           : 'Could not confirm the result. Check the state and try again.';
     } finally {
       busy = false;
+      onbusy(false);
     }
   }
   onMount(() => {
+    const onScopeAbort = () => clearSensitive();
+    const onVisibility = () => {
+      if (document.hidden) code = '';
+    };
+    owner?.scope.signal.addEventListener('abort', onScopeAbort, { once: true });
+    document.addEventListener('visibilitychange', onVisibility);
     void refresh().catch(() => {
       available = false;
     });
-    return () => abort.abort();
+    return () => {
+      owner?.scope.signal.removeEventListener('abort', onScopeAbort);
+      document.removeEventListener('visibilitychange', onVisibility);
+      abort.abort();
+      clearSensitive();
+    };
   });
 </script>
 
@@ -133,6 +209,7 @@
             address = '';
           },
           ja ? 'メールを確認しました。' : 'Email verified.',
+          true,
         );
       }}
     >

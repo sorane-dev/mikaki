@@ -20,11 +20,6 @@ struct DbscSessionRow {
 }
 
 #[derive(Serialize)]
-struct ChallengeResponse {
-    challenge: String,
-}
-
-#[derive(Serialize)]
 struct RegistrationScope {
     include_site: bool,
 }
@@ -73,20 +68,32 @@ pub(crate) async fn create_challenge(
     let now = current_time()?;
     let expires_at = now + 120; // 2 minutes validity
 
-    // Clean up expired challenges and insert new one
-    db.batch(vec![
-        db.prepare("DELETE FROM dbsc_challenge WHERE expires_at <= ?1")
-            .bind(&[JsValue::from_f64(now as f64)])?,
-        db.prepare(
-            "INSERT INTO dbsc_challenge(challenge, session_id, expires_at) VALUES(?1, ?2, ?3)",
-        )
-        .bind(&[
-            JsValue::from_str(&challenge),
-            session_id.map(JsValue::from_str).unwrap_or(JsValue::NULL),
-            JsValue::from_f64(expires_at as f64),
-        ])?,
-    ])
-    .await?;
+    // Clean up expired challenges and insert a new one under global and per-session bounds.
+    let results = db
+        .batch(vec![
+            db.prepare("DELETE FROM dbsc_challenge WHERE expires_at <= ?1")
+                .bind(&[JsValue::from_f64(now as f64)])?,
+            db.prepare(
+                "INSERT INTO dbsc_challenge(challenge, session_id, expires_at) \
+                 SELECT ?1, ?2, ?3 \
+                 WHERE (SELECT count(*) FROM dbsc_challenge) < 10000 \
+                   AND (?2 IS NULL OR (SELECT count(*) FROM dbsc_challenge WHERE session_id = ?2) < 8) \
+                 RETURNING challenge",
+            )
+            .bind(&[
+                JsValue::from_str(&challenge),
+                session_id.map(JsValue::from_str).unwrap_or(JsValue::NULL),
+                JsValue::from_f64(expires_at as f64),
+            ])?,
+        ])
+        .await?;
+    let inserted = results
+        .get(1)
+        .and_then(|result| result.results::<serde_json::Value>().ok())
+        .is_some_and(|rows| rows.len() == 1);
+    if !inserted {
+        return Err(worker::Error::RustError("auth_capacity_exceeded".into()));
+    }
 
     Ok(challenge)
 }
@@ -113,20 +120,6 @@ fn audience(context: &worker::RouteContext<()>, path: &str) -> worker::Result<St
         .ok_or_else(|| worker::Error::RustError("invalid_issuer".into()))?;
     Ok(format!("{}{path}", issuer.trim_end_matches('/')))
 }
-/// Endpoint to request a new DBSC challenge: GET /dbsc/challenge
-pub(crate) async fn challenge_endpoint(
-    _request: worker::Request,
-    context: worker::RouteContext<()>,
-) -> worker::Result<worker::Response> {
-    let db = context.env.d1("DB")?;
-    let challenge = create_challenge(&db, None).await?;
-
-    worker::Response::builder()
-        .with_header("Cache-Control", "no-store")?
-        .with_header("Content-Type", "application/json")?
-        .from_json(&ChallengeResponse { challenge })
-}
-
 /// Endpoint for DBSC session registration: POST /dbsc/register
 pub(crate) async fn register(
     request: worker::Request,
@@ -144,7 +137,9 @@ pub(crate) async fn register(
     let sso_row = db
         .prepare(
             "SELECT s.sso_id FROM sso_context c JOIN sso_session s ON s.sso_id = c.sso_id \
-         WHERE c.secret_hash = ?1 AND s.expires_at > ?2 AND s.revoked=0 AND EXISTS(SELECT 1 FROM account_security a JOIN credential cr ON cr.account_id=a.account_id AND cr.credential_id=s.credential_id WHERE a.account_id=s.account_id AND a.active=1 AND a.epoch=s.epoch AND cr.active=1)",
+         WHERE c.secret_hash = ?1 AND s.expires_at > ?2 AND s.revoked=0 \
+           AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id = s.sso_id) \
+           AND EXISTS(SELECT 1 FROM account_security a JOIN credential cr ON cr.account_id=a.account_id AND cr.credential_id=s.credential_id WHERE a.account_id=s.account_id AND a.active=1 AND a.epoch=s.epoch AND cr.active=1)",
         )
         .bind(&[JsValue::from_str(&sso_hash), JsValue::from_f64(now as f64)])?
         .first::<String>(Some("sso_id"))
@@ -171,11 +166,14 @@ pub(crate) async fn register(
         jti: String,
     }
 
-    let payload_bytes = B64
+    let claims: TempClaims = match B64
         .decode(parts[1])
-        .map_err(|_| worker::Error::RustError("bad_b64".into()))?;
-    let claims: TempClaims = serde_json::from_slice(&payload_bytes)
-        .map_err(|_| worker::Error::RustError("bad_json".into()))?;
+        .ok()
+        .and_then(|p| serde_json::from_slice(&p).ok())
+    {
+        Some(claims) => claims,
+        None => return crate::vault_http::error(400, "malformed_jwt"),
+    };
 
     let verified = match verify_dbsc_registration_async(
         jwt,
@@ -198,7 +196,7 @@ pub(crate) async fn register(
             .bind(&[JsValue::from_str(&claims.jti), JsValue::from_str(&sso_id), JsValue::from_f64(now as f64)])?,
         db.prepare("INSERT INTO atomic_guard(operation_id,passed) VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)")
             .bind(&[JsValue::from_str(&guard)])?,
-        db.prepare("UPDATE sso_context SET secret_hash=?1 WHERE sso_id=?2 AND secret_hash=?3 AND EXISTS(SELECT 1 FROM sso_session s JOIN account_security a ON a.account_id=s.account_id JOIN credential cr ON cr.account_id=a.account_id AND cr.credential_id=s.credential_id WHERE s.sso_id=?2 AND s.revoked=0 AND s.expires_at>?4 AND a.active=1 AND a.epoch=s.epoch AND cr.active=1)")
+        db.prepare("UPDATE sso_context SET secret_hash=?1 WHERE sso_id=?2 AND secret_hash=?3 AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=?2) AND EXISTS(SELECT 1 FROM sso_session s JOIN account_security a ON a.account_id=s.account_id JOIN credential cr ON cr.account_id=a.account_id AND cr.credential_id=s.credential_id WHERE s.sso_id=?2 AND s.revoked=0 AND s.expires_at>?4 AND a.active=1 AND a.epoch=s.epoch AND cr.active=1)")
             .bind(&[JsValue::from_str(&hash_secret(&new_secret)), JsValue::from_str(&sso_id), JsValue::from_str(&sso_hash), JsValue::from_f64(now as f64)])?,
         db.prepare("INSERT INTO atomic_guard(operation_id,passed) VALUES(?1,CASE WHEN changes()=1 THEN 1 ELSE 0 END)")
             .bind(&[JsValue::from_str(&format!("{guard}-sso"))])?,

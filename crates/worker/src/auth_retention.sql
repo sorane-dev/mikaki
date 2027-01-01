@@ -1,4 +1,5 @@
 DELETE FROM dpop_proof_use WHERE rowid IN (SELECT rowid FROM dpop_proof_use WHERE retain_until<unixepoch() ORDER BY retain_until LIMIT 1000);
+DELETE FROM dbsc_challenge WHERE rowid IN (SELECT rowid FROM dbsc_challenge WHERE expires_at<=unixepoch() ORDER BY expires_at LIMIT 1000);
 DELETE FROM auth_request_window WHERE rowid IN (SELECT rowid FROM auth_request_window WHERE window_start<unixepoch()-120 ORDER BY window_start LIMIT 1000);
 DELETE FROM assertion_use WHERE rowid IN (SELECT rowid FROM assertion_use WHERE retain_until<unixepoch() ORDER BY retain_until LIMIT 1000);
 DELETE FROM client_auth_use WHERE accepted_by IN (SELECT accepted_by FROM client_auth_use WHERE retain_until<unixepoch() ORDER BY retain_until LIMIT 1000);

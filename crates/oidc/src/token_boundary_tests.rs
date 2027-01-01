@@ -428,4 +428,50 @@ fn code_exchange_binds_pkce_client_and_verified_assertion_endpoint() {
             .pkce_challenge(),
         ""
     );
+
+    // FAPI client assertions reject zero-length validity windows (nbf == exp).
+    let mut degenerate = claims();
+    degenerate["aud"] = json!("https://op.example");
+    degenerate["nbf"] = degenerate["exp"].clone();
+    assert!(
+        registered("rp", true)
+            .verify_fapi_private_key_jwt(&signed(&degenerate), "https://op.example", NOW, 4096)
+            .is_err()
+    );
+
+    // Public token endpoint validates optional RFC 8707 resource indicators.
+    for invalid_resource in [
+        "",
+        "http://insecure.example/api",
+        "https://api.example/resource#frag",
+        "https://api.example/bad space",
+        &format!("https://api.example/{}", "a".repeat(2050)),
+    ] {
+        let input: PublicTokenEndpointInput = serde_json::from_value(json!({
+            "grant_type": "authorization_code",
+            "client_id": "native-client",
+            "code": B64.encode([4; 32]),
+            "redirect_uri": "https://app.example/callback",
+            "code_verifier": "v".repeat(43),
+            "resource": invalid_resource
+        }))
+        .unwrap();
+        assert!(matches!(
+            input.validate(),
+            Err(TokenEndpointInputError::InvalidRequest)
+        ));
+    }
+    let valid_resource: PublicTokenEndpointInput = serde_json::from_value(json!({
+        "grant_type": "authorization_code",
+        "client_id": "native-client",
+        "code": B64.encode([4; 32]),
+        "redirect_uri": "https://app.example/callback",
+        "code_verifier": "v".repeat(43),
+        "resource": "https://api.example/v1"
+    }))
+    .unwrap();
+    assert_eq!(
+        valid_resource.validate().unwrap().resource(),
+        Some("https://api.example/v1")
+    );
 }

@@ -116,7 +116,7 @@ fn status(sw: u16) -> CardFailure {
 
 fn exchange(t: &mut impl CardTransport, cmd: Vec<u8>) -> Result<(Vec<u8>, u16), CardFailure> {
     let mut cmd = Zeroizing::new(cmd);
-    let mut data = Vec::new();
+    let mut data = Zeroizing::new(Vec::new());
     let can_correct_length = cmd.get(1) == Some(&0xb0);
     for _ in 0..16 {
         let response = Zeroizing::new(t.transmit(&cmd)?);
@@ -141,7 +141,7 @@ fn exchange(t: &mut impl CardTransport, cmd: Vec<u8>) -> Result<(Vec<u8>, u16), 
             continue;
         }
         cmd.zeroize();
-        return Ok((data, sw));
+        return Ok((std::mem::take(&mut *data), sw));
     }
     cmd.zeroize();
     Err(FailureCode::InvalidResponse.into())

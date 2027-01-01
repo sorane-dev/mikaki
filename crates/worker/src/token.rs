@@ -130,38 +130,37 @@ async fn authenticate_secret_token_request(
     if row.auth_method != method {
         return Err(worker::Error::RustError("invalid_client".into()));
     }
-    let now = i64::try_from(now).map_err(|_| worker::Error::RustError("server_error".into()))?;
-    db.prepare(
-        "INSERT INTO client_secret_attempt(client_id,window_start,attempts) VALUES(?1,?2,1) \
-         ON CONFLICT(client_id) DO UPDATE SET \
-         window_start=CASE WHEN window_start<=?2-?3 THEN ?2 ELSE window_start END, \
-         attempts=CASE WHEN window_start<=?2-?3 THEN 1 ELSE MIN(attempts+1,1000) END",
-    )
-    .bind(&[
-        JsValue::from_str(&client_id),
-        JsValue::from_f64(now as f64),
-        JsValue::from_f64(policy.token_rate_window_seconds as f64),
-    ])?
-    .run()
-    .await?;
-    #[derive(Deserialize)]
-    struct AttemptCount {
-        attempts: u64,
-    }
-    let count = db
-        .prepare("SELECT attempts FROM client_secret_attempt WHERE client_id=?1")
-        .bind(&[JsValue::from_str(&client_id)])?
-        .first::<AttemptCount>(None)
-        .await?
-        .ok_or_else(|| worker::Error::RustError("server_error".into()))?;
-    if count.attempts > policy.token_attempts_per_client {
-        return Err(worker::Error::RustError("invalid_client".into()));
-    }
     let expected = URL_SAFE_NO_PAD
         .decode(&row.secret_hash)
         .map_err(|_| worker::Error::RustError("invalid_client".into()))?;
     let actual = Sha256::digest(secret.as_bytes());
     if expected.len() != 32 || actual.as_slice().ct_eq(expected.as_slice()).unwrap_u8() != 1 {
+        return Err(worker::Error::RustError("invalid_client".into()));
+    }
+    let now = i64::try_from(now).map_err(|_| worker::Error::RustError("server_error".into()))?;
+    #[derive(Deserialize)]
+    struct AttemptCount {
+        attempts: u64,
+    }
+    // Rate-limit authenticated client exchanges atomically via RETURNING so unauthenticated
+    // callers knowing only the public client_id cannot lock out legitimate clients.
+    let count = db
+        .prepare(
+            "INSERT INTO client_secret_attempt(client_id,window_start,attempts) VALUES(?1,?2,1) \
+             ON CONFLICT(client_id) DO UPDATE SET \
+             window_start=CASE WHEN window_start<=?2-?3 THEN ?2 ELSE window_start END, \
+             attempts=CASE WHEN window_start<=?2-?3 THEN 1 ELSE MIN(attempts+1,1000) END \
+             RETURNING attempts",
+        )
+        .bind(&[
+            JsValue::from_str(&client_id),
+            JsValue::from_f64(now as f64),
+            JsValue::from_f64(policy.token_rate_window_seconds as f64),
+        ])?
+        .first::<AttemptCount>(None)
+        .await?
+        .ok_or_else(|| worker::Error::RustError("server_error".into()))?;
+    if count.attempts > policy.token_attempts_per_client {
         return Err(worker::Error::RustError("invalid_client".into()));
     }
     if form.grant_type != "authorization_code" {
@@ -469,7 +468,10 @@ pub(super) async fn accept_native_token_request(
              AND ac.code_hash=?3 AND ac.redirect_uri=?5 \
              AND ac.redirect_uri_actual=CASE WHEN ?2=?5 THEN '' ELSE ?2 END \
              AND ac.pkce_challenge=?4 AND ac.client_revision=c.revision \
-             AND ac.expires_at>CAST(strftime('%s','now') AS INTEGER) \
+             AND (ac.expires_at>CAST(strftime('%s','now') AS INTEGER) \
+               OR (ac.consumed_by IS NOT NULL AND EXISTS (SELECT 1 FROM token_issue ti \
+                 WHERE ti.code_hash=ac.code_hash AND ti.revoked=0 \
+                 AND ti.access_expires_at>CAST(strftime('%s','now') AS INTEGER)))) \
              LIMIT 1",
         )
         .bind(&[
@@ -509,7 +511,10 @@ pub(super) async fn accept_native_token_request(
              AND c.active=1 AND c.revision=?4 AND r.active=1 \
              AND ac.redirect_uri=?9 AND ac.redirect_uri_actual=CASE WHEN ?7=?9 THEN '' ELSE ?7 END \
              AND ac.pkce_challenge=?8 AND ac.client_revision=c.revision \
-             AND ac.expires_at>CAST(strftime('%s','now') AS INTEGER) \
+             AND (ac.expires_at>CAST(strftime('%s','now') AS INTEGER) \
+               OR (ac.consumed_by IS NOT NULL AND EXISTS (SELECT 1 FROM token_issue ti \
+                 WHERE ti.code_hash=ac.code_hash AND ti.revoked=0 \
+                 AND ti.access_expires_at>CAST(strftime('%s','now') AS INTEGER)))) \
              AND ?5>CAST(strftime('%s','now') AS INTEGER)",
         )
         .bind(&values)?,

@@ -17,4 +17,5 @@ WHERE c.digest=json_extract(?1,'$.data.candidate') AND c.owner_id=json_extract(?
  AND EXISTS(SELECT 1 FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id
   JOIN credential cr ON cr.credential_id=ss.credential_id AND cr.account_id=ss.account_id AND cr.active=1
   WHERE sx.secret_hash=?3 AND ss.account_id=c.owner_id AND ss.epoch=a.epoch AND ss.revoked=0
-   AND ss.expires_at>=json_extract(?1,'$.data.expires_at'))
+   AND ss.expires_at>=json_extract(?1,'$.data.expires_at')
+   AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=unixepoch()))

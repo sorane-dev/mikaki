@@ -231,6 +231,11 @@ pub async fn share(mut request: Request, context: RouteContext<()>) -> worker::R
         return error(400, "invalid_body");
     };
     let origin = request.url()?.origin().ascii_serialization();
+    if let Ok(raw_issuer) = context.env.var("MIKAKI_ISSUER")
+        && crate::configured_issuer(&raw_issuer.to_string()).as_deref() != Some(origin.as_str())
+    {
+        return error(403, "origin_required");
+    }
     if !value.source.valid(&owner.account_id, &origin)
         || !value.authority.valid()
         || value.source.revision != expected
@@ -283,6 +288,9 @@ pub async fn share(mut request: Request, context: RouteContext<()>) -> worker::R
     else {
         return error(503, "storage_unavailable");
     };
+    if object.size() > 24 * 1024 {
+        return error(503, "storage_unavailable");
+    }
     let Some(blob) = object.body() else {
         return error(503, "storage_unavailable");
     };
@@ -340,6 +348,14 @@ pub async fn share(mut request: Request, context: RouteContext<()>) -> worker::R
             JsValue::from_str(&operation),
             JsValue::from_str(&hash),
         ])?;
+    let cleanup = db
+        .prepare("DELETE FROM vault_record_share_guard WHERE account_id=?1 AND operation_id IN (?2,?3,?4)")
+        .bind(&[
+            JsValue::from_str(&owner.account_id),
+            JsValue::from_str(&format!("{operation}:envelope")),
+            JsValue::from_str(&format!("{operation}:grant")),
+            JsValue::from_str(&format!("{operation}:audit")),
+        ])?;
     if db
         .batch(vec![
             envelope,
@@ -348,6 +364,7 @@ pub async fn share(mut request: Request, context: RouteContext<()>) -> worker::R
             guard("grant")?,
             record_audit,
             guard("audit")?,
+            cleanup,
         ])
         .await
         .is_err()
@@ -418,8 +435,17 @@ pub async fn revoke(mut request: Request, context: RouteContext<()>) -> worker::
     let guard=db.prepare("INSERT INTO vault_record_share_guard VALUES(?1,?2,CASE WHEN changes()=1 THEN 1 ELSE 0 END)").bind(&[JsValue::from_str(&owner.account_id),JsValue::from_str(&operation)])?;
     let record_audit=db.prepare("INSERT INTO vault_record_share_audit(account_id,operation_id,request_hash,action,envelope_id,grant_version,occurred_at) SELECT account_id,?2,?3,'revoke',envelope_id,version,unixepoch() FROM vault_record_grant WHERE account_id=?1 AND vault_id=?4 AND collection_id='personal' AND record_id='name' AND recipient_service='userinfo' AND purpose='oidc.userinfo.name' AND version=?5 AND status='revoked'").bind(&[JsValue::from_str(&owner.account_id),JsValue::from_str(&operation),JsValue::from_str(&hash),JsValue::from_str(&value.source.vault_id),JsValue::from_f64((expected+1) as f64)])?;
     let audit_guard=db.prepare("INSERT INTO vault_record_share_guard VALUES(?1,?2,CASE WHEN changes()=1 THEN 1 ELSE 0 END)").bind(&[JsValue::from_str(&owner.account_id),JsValue::from_str(&format!("{operation}:audit"))])?;
+    let cleanup = db
+        .prepare(
+            "DELETE FROM vault_record_share_guard WHERE account_id=?1 AND operation_id IN (?2,?3)",
+        )
+        .bind(&[
+            JsValue::from_str(&owner.account_id),
+            JsValue::from_str(&operation),
+            JsValue::from_str(&format!("{operation}:audit")),
+        ])?;
     if db
-        .batch(vec![update, guard, record_audit, audit_guard])
+        .batch(vec![update, guard, record_audit, audit_guard, cleanup])
         .await
         .is_err()
     {

@@ -137,7 +137,7 @@ pub async fn complete(
         return reject(401);
     };
     let db = context.env.d1("DB")?;
-    let row = db.prepare("SELECT CASE WHEN ar.active=1 THEN 1 ELSE 0 END AS is_admin FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id JOIN account_security a ON a.account_id=ss.account_id JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id LEFT JOIN account_role ar ON ar.account_id=ss.account_id AND ar.role='admin' WHERE sx.secret_hash=?1 AND ss.revoked=0 AND ss.expires_at>CAST(strftime('%s','now') AS INTEGER) AND a.active=1 AND a.epoch=ss.epoch AND c.active=1")
+    let row = db.prepare("SELECT CASE WHEN ar.active=1 THEN 1 ELSE 0 END AS is_admin FROM sso_context sx JOIN sso_session ss ON ss.sso_id=sx.sso_id JOIN account_security a ON a.account_id=ss.account_id JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id LEFT JOIN account_role ar ON ar.account_id=ss.account_id AND ar.role='admin' WHERE sx.secret_hash=?1 AND ss.revoked=0 AND ss.expires_at>CAST(strftime('%s','now') AS INTEGER) AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=CAST(strftime('%s','now') AS INTEGER)) AND a.active=1 AND a.epoch=ss.epoch AND c.active=1")
         .bind(&[JsValue::from_str(&passkey_login::hash(&cookie))])?
         .first::<CompletionRow>(None).await?;
     let Some(row) = row else { return reject(401) };
@@ -151,7 +151,8 @@ pub async fn complete(
     worker::Response::builder()
         .with_header("Cache-Control","no-store")?
         .with_header("Referrer-Policy","no-referrer")?
-        .with_header("Content-Security-Policy","default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")?
+        .with_header("X-Content-Type-Options","nosniff")?
+        .with_header("Content-Security-Policy","default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")?
         .from_html(html)
 }
 

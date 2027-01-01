@@ -72,12 +72,12 @@ pub(crate) fn issue_authorization_code(
         return Err(CodeIssueError::InvalidLifetime);
     }
 
-    let mut secret = [0; 32];
+    let mut secret = zeroize::Zeroizing::new([0u8; 32]);
     random
-        .fill(&mut secret)
+        .fill(&mut *secret)
         .map_err(|_| CodeIssueError::EntropyUnavailable)?;
-    let presented = URL_SAFE_NO_PAD.encode(secret);
-    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(secret));
+    let presented = URL_SAFE_NO_PAD.encode(*secret);
+    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(*secret));
     Ok(IssuedAuthorizationCode {
         presented: PresentedAuthorizationCode(presented),
         digest: CodeDigest(digest),

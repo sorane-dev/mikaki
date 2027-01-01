@@ -89,6 +89,11 @@ test('product ingress budgets are atomic across isolates and expired state conve
       assert.equal(r.headers.get('Cache-Control'), 'no-store');
     }
     assert.notEqual((await request('192.0.2.2')).status, 429);
+    // An abusive single source hitting its per-source cap must not burn the global deployment budget.
+    for (let burst = 0; burst < 12; burst++) {
+      assert.equal((await request('192.0.2.1')).status, 429);
+    }
+    assert.notEqual((await request('192.0.2.3')).status, 429);
     // Fixed windows expire at the minute boundary; old reservations do not pin the next window.
     await DB.prepare('UPDATE auth_request_window SET window_start=window_start-60').run();
     assert.notEqual((await request('192.0.2.1')).status, 429);

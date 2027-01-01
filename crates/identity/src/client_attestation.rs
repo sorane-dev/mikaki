@@ -4,6 +4,7 @@ use crate::{certificate::decode_certificate, issuance::PublicJwk};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use p256::ecdsa::{Signature, signature::Verifier};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 // RFC 7519 §4.1.5 permits a small leeway for clock skew; keep nbf aligned with iat.
 const CLOCK_SKEW_LEEWAY_SECONDS: u64 = 30;
@@ -65,6 +66,8 @@ struct Attestation {
     iat: Option<u64>,
     nbf: Option<u64>,
     cnf: Confirmation,
+    #[serde(flatten)]
+    extensions: BTreeMap<String, serde_json::Value>,
 }
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -149,6 +152,7 @@ pub fn verify(
         jwt::<Attestation>(attestation, "oauth-client-attestation+jwt")?;
     if claims.sub != client
         || claims.exp <= now
+        || claims.extensions.contains_key("status")
         || claims
             .iat
             .is_some_and(|t| t > now.saturating_add(CLOCK_SKEW_LEEWAY_SECONDS) || t >= claims.exp)

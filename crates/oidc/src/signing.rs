@@ -120,12 +120,12 @@ struct RsaPrivateJwk {
     kid: String,
     n: String,
     e: String,
-    d: String,
-    p: String,
-    q: String,
-    dp: String,
-    dq: String,
-    qi: String,
+    d: Zeroizing<String>,
+    p: Zeroizing<String>,
+    q: Zeroizing<String>,
+    dp: Zeroizing<String>,
+    dq: Zeroizing<String>,
+    qi: Zeroizing<String>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     alg: Option<String>,
@@ -696,7 +696,6 @@ impl RsaPrivateTokenKey {
         let modulus = decode_base64url_uint(&jwk.n, 256, 512)?;
         let exponent = decode_base64url_uint(&jwk.e, 1, 4)?;
         if modulus[0] < 0x80
-            || (modulus.len() == 512 && modulus[0] > 0x0f)
             || modulus.last().is_none_or(|byte| byte & 1 == 0)
             || exponent_value(&exponent).is_none_or(|value| value < 3 || value & 1 == 0)
         {
@@ -719,7 +718,7 @@ impl RsaPrivateTokenKey {
         B64.decode(&self.jwk.n).map_or(0, |modulus| modulus.len())
     }
 
-    pub fn webcrypto_private_jwk_json(&self) -> Result<String, InvalidSigningKey> {
+    pub fn webcrypto_private_jwk_json(&self) -> Result<Zeroizing<String>, InvalidSigningKey> {
         serde_json::to_string(&RsaPrivateJwk {
             kty: "RSA".into(),
             kid: self.jwk.kid.clone(),
@@ -736,6 +735,7 @@ impl RsaPrivateTokenKey {
             key_ops: Some(vec!["sign".into()]),
             ext: None,
         })
+        .map(Zeroizing::new)
         .map_err(|_| InvalidSigningKey)
     }
 
@@ -883,7 +883,6 @@ fn validate_rsa_public_metadata(jwk: &RsaPublicJwk) -> bool {
         return false;
     };
     modulus[0] >= 0x80
-        && (modulus.len() < 512 || modulus[0] <= 0x0f)
         && modulus.last().is_some_and(|byte| byte & 1 == 1)
         && exponent_value(&exponent).is_some_and(|value| value >= 3 && value & 1 == 1)
 }

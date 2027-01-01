@@ -44,14 +44,31 @@ async fn admit(
         "waitlist-request"
     };
     let multiplier = if confirmation { 4 } else { 1 };
-    let statements = [(passkey_login::hash(&format!("{scope}-source:{source}")),policy.source_per_hour*multiplier),(passkey_login::hash(&format!("{scope}-deployment")),policy.deployment_per_hour*multiplier)]
-        .into_iter().map(|(key,limit)| db.prepare("INSERT INTO enrollment_request_window(key_hash,window_start,attempts) SELECT ?1,?2,1 WHERE (SELECT count(*) FROM enrollment_request_window)<10000 OR EXISTS(SELECT 1 FROM enrollment_request_window WHERE key_hash=?1 AND window_start=?2) ON CONFLICT(key_hash,window_start) DO UPDATE SET attempts=attempts+1 WHERE attempts<?3 RETURNING attempts")
-            .bind(&[key.into(),JsValue::from_f64(window as f64),JsValue::from_f64(limit as f64)]))
-        .collect::<worker::Result<Vec<_>>>()?;
-    Ok(db.batch(statements).await?.iter().all(|r| {
-        r.results::<serde_json::Value>()
-            .is_ok_and(|rows| rows.len() == 1)
-    }))
+    let query = "INSERT INTO enrollment_request_window(key_hash,window_start,attempts) SELECT ?1,?2,1 WHERE (SELECT count(*) FROM enrollment_request_window)<10000 OR EXISTS(SELECT 1 FROM enrollment_request_window WHERE key_hash=?1 AND window_start=?2) ON CONFLICT(key_hash,window_start) DO UPDATE SET attempts=attempts+1 WHERE attempts<?3 RETURNING attempts";
+    // Check per-source quota first so a single source cannot exhaust the global waitlist window.
+    let source_admitted = db
+        .prepare(query)
+        .bind(&[
+            passkey_login::hash(&format!("{scope}-source:{source}")).into(),
+            JsValue::from_f64(window as f64),
+            JsValue::from_f64((policy.source_per_hour * multiplier) as f64),
+        ])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some();
+    if !source_admitted {
+        return Ok(false);
+    }
+    Ok(db
+        .prepare(query)
+        .bind(&[
+            passkey_login::hash(&format!("{scope}-deployment")).into(),
+            JsValue::from_f64(window as f64),
+            JsValue::from_f64((policy.deployment_per_hour * multiplier) as f64),
+        ])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some())
 }
 pub(crate) fn email(value: &str) -> Option<String> {
     let value = value.trim();
@@ -206,8 +223,8 @@ pub async fn page(
         strings.locale,
         i18n::html_escape(strings.message("waitlistTitle"))
     );
-    worker::Response::builder().with_header("Cache-Control","no-store")?.with_header("Referrer-Policy","no-referrer")?
-        .with_header("Content-Security-Policy","default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")?.from_html(html)
+    worker::Response::builder().with_header("Cache-Control","no-store")?.with_header("Referrer-Policy","no-referrer")?.with_header("X-Content-Type-Options","nosniff")?
+        .with_header("Content-Security-Policy","default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")?.from_html(html)
 }
 pub async fn script(
     _request: worker::Request,

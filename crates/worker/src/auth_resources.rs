@@ -22,6 +22,9 @@ pub(super) async fn admit(request: &worker::Request, env: &worker::Env) -> worke
             | "/login/finish"
             | "/login/deny"
             | "/enroll/complete"
+            | "/dbsc/register"
+            | "/dbsc/refresh"
+            | "/logout"
     ) {
         return Ok(true);
     }
@@ -47,17 +50,33 @@ async fn admit_budget(request: &worker::Request, env: &worker::Env) -> worker::R
     let global_hash = passkey_login::hash("auth-deployment");
     let window =
         now_seconds().ok_or_else(|| worker::Error::RustError("server_error".into()))? / 60 * 60;
-    let statements = [(global_hash, policy.deployment_per_minute), (source_hash, policy.source_per_minute)]
-        .into_iter().map(|(key, limit)| db.prepare(
-            "INSERT INTO auth_request_window(key_hash,window_start,attempts) SELECT ?1,?2,1 WHERE (SELECT count(*) FROM auth_request_window)<10000 OR EXISTS(SELECT 1 FROM auth_request_window WHERE key_hash=?1 AND window_start=?2) ON CONFLICT(key_hash,window_start) DO UPDATE SET attempts=attempts+1 WHERE attempts<?3 RETURNING attempts")
-            .bind(&[JsValue::from_str(&key), JsValue::from_f64(window as f64), JsValue::from_f64(limit as f64)]))
-        .collect::<worker::Result<Vec<_>>>()?;
-    let results = db.batch(statements).await?;
-    let admitted = results.iter().all(|result| {
-        result
-            .results::<serde_json::Value>()
-            .is_ok_and(|rows| rows.len() == 1)
-    });
+    let query = "INSERT INTO auth_request_window(key_hash,window_start,attempts) SELECT ?1,?2,1 WHERE (SELECT count(*) FROM auth_request_window)<10000 OR EXISTS(SELECT 1 FROM auth_request_window WHERE key_hash=?1 AND window_start=?2) ON CONFLICT(key_hash,window_start) DO UPDATE SET attempts=attempts+1 WHERE attempts<?3 RETURNING attempts";
+    // Enforce per-source admission before touching the deployment-wide budget so
+    // a single abusive source cannot exhaust the global quota for other callers.
+    let source_admitted = db
+        .prepare(query)
+        .bind(&[
+            JsValue::from_str(&source_hash),
+            JsValue::from_f64(window as f64),
+            JsValue::from_f64(policy.source_per_minute as f64),
+        ])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some();
+    if !source_admitted {
+        worker::console_log!("{{\"event\":\"auth_request_limited\"}}");
+        return Ok(false);
+    }
+    let admitted = db
+        .prepare(query)
+        .bind(&[
+            JsValue::from_str(&global_hash),
+            JsValue::from_f64(window as f64),
+            JsValue::from_f64(policy.deployment_per_minute as f64),
+        ])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some();
     if !admitted {
         worker::console_log!("{{\"event\":\"auth_request_limited\"}}");
     }

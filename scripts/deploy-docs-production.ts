@@ -17,7 +17,7 @@ import { checkBindings, sourceIsCurrent } from './deploy-production.ts';
 import { releaseSource } from './release-inventory.ts';
 import { verifyDocsRelease } from './prepare-docs-release.ts';
 import { assertProductionBaseline, BASELINE_SCHEMA_QUERY } from './production-baseline.ts';
-import { uploadedVersionView } from './production-wrangler.ts';
+import { uploadedVersionView, wranglerEnv } from './production-wrangler.ts';
 
 type DocsConfig = Parameters<typeof checkBindings>[1] & {
   account_id: string;
@@ -85,6 +85,7 @@ export async function deployDocsProduction(root = fileURLToPath(new URL('../', i
   const wrangler = (args: string[]) =>
     execFileSync(join(root, 'node_modules/.bin/wrangler'), args, {
       cwd: root,
+      env: wranglerEnv(),
       encoding: 'utf8',
       timeout: 120_000,
       maxBuffer: 4 * 1024 * 1024,
