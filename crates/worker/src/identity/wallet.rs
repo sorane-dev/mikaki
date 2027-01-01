@@ -522,7 +522,7 @@ pub async fn authorize_get(req: Request, ctx: RouteContext<()>) -> worker::Resul
         )
     } else {
         if haip(&ctx) {
-            return error(400, "invalid_request");
+            return crate::authorization_par_error_page(&req, true);
         }
         let Ok(request) = serde_urlencoded::from_str::<Authorization>(query) else {
             return error(400, "invalid_request");

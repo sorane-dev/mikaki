@@ -89,7 +89,7 @@ test('HAIP baseline file validates cleanly for all 3 targets', async () => {
   assert.equal(sdJwt.expectedFullModules.length, 61);
   assert.equal(mdoc.expectedFullModules.length, 61);
   assert.equal(wallet.expectedOfficialPassModules.length, 11);
-  assert.equal(wallet.expectedHostRejectionModules.length, 2);
+  assert.equal(wallet.expectedHostRejectionModules.length, 5);
 });
 
 test('issuer full and smoke evaluations pass on matching baseline and reject regressions/drift', async () => {
@@ -213,7 +213,7 @@ test('wallet evaluation separates official passes and host rejections and detect
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.counts, {
     OFFICIAL_PASSED: 22,
-    HOST_REJECTED_PENDING_SCREEN: 4,
+    HOST_REJECTED_PENDING_SCREEN: 10,
     FAILED: 0,
     UNFINISHED: 0,
   });
@@ -228,7 +228,7 @@ test('wallet evaluation separates official passes and host rejections and detect
   });
   assert.match(
     md,
-    /OFFICIAL_PASSED: 22, HOST_REJECTED_PENDING_SCREEN: 4, FAILED: 0, UNFINISHED: 0/,
+    /OFFICIAL_PASSED: 22, HOST_REJECTED_PENDING_SCREEN: 10, FAILED: 0, UNFINISHED: 0/,
   );
   assert.match(md, /not full HAIP certification/);
 
