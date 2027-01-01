@@ -38,7 +38,7 @@ subtle.workspace = true
 wasm-bindgen = "=0.2.132"
 wasm-bindgen-futures = "=0.4.82"
 web-sys = { version = "=0.3.109", features = ["AbortSignal", "Crypto", "CryptoKey", "SubtleCrypto"] }
-worker = { version = "=0.10.0", features = ["d1", "queue"] }
+worker = { version = "=0.9.0", features = ["d1", "queue"] }
 
 [lints]
 workspace = true
