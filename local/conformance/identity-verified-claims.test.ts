@@ -487,11 +487,35 @@ test('Passport-only link_only -> /identity & /identity/release -> OID4IDA verifi
 
   const harness = createTestHarness({
     root: new URL('../..', import.meta.url).pathname,
-    workers: [{ config }],
+    workers: [
+      { config },
+      {
+        config: {
+          ...config,
+          name: 'passport-completion-ok',
+          vars: {
+            ...config.vars,
+            IDENTITY_LINK_COMPLETION_URL: 'https://send.sorane.dev/identity/complete',
+          },
+        },
+      },
+      {
+        config: {
+          ...config,
+          name: 'passport-completion-bad',
+          vars: {
+            ...config.vars,
+            IDENTITY_LINK_COMPLETION_URL: 'https://mikaki.test/identity/complete?secret=1',
+          },
+        },
+      },
+    ],
   });
   try {
     await harness.listen();
     const worker = harness.getWorker('mikaki-op-worker');
+    const completionOkWorker = harness.getWorker('passport-completion-ok');
+    const completionBadWorker = harness.getWorker('passport-completion-bad');
     await worker.applyD1Migrations('DB');
     const { DB } = await worker.getEnv();
     await activateWorkerPolicy(
@@ -887,6 +911,73 @@ test('Passport-only link_only -> /identity & /identity/release -> OID4IDA verifi
       .first()) as { revoked: number; document_json: string } | null;
     assert.equal(erased?.revoked, 1);
     assert.equal(erased?.document_json, '{}');
+
+    // Optional IDENTITY_LINK_COMPLETION_URL: valid cross-domain URL renders return link; invalid fails closed before mutation.
+    const seedLinkOnly = async (target: typeof worker, name: string) => {
+      const tx = secret();
+      await DB.prepare(
+        "INSERT INTO identity_passport_transaction(tx_id,poll_hash,holder_json,projection_json,evidence_hash,policy_hash,created_at,expires_at,evidence_until,state,haip) VALUES(?1,?1,?2,?3,?4,?5,unixepoch(),unixepoch()+600,unixepoch()+3600,'pending',0)",
+      )
+        .bind(
+          tx,
+          JSON.stringify({ mode: 'link_only' }),
+          JSON.stringify({
+            name_mrz: name,
+            issuing_state: 'JPN',
+            nationality: 'JPN',
+            birth_date_mrz: '080101',
+            expiry_date_mrz: '350101',
+            sex_mrz: 'M',
+          }),
+          hash(`evidence:${tx}`),
+          passportFingerprint,
+        )
+        .run();
+      const view = await target.fetch(`${issuer}/identity/passport/approve?tx=${tx}`, {
+        headers: { Cookie: '__Host-op-sso=cookie' },
+      });
+      assert.equal(view.status, 200, await view.clone().text());
+      const csrf = /name=csrf value='([^']+)'/.exec(await view.text())![1];
+      const approveRes = await target.fetch(`${issuer}/identity/passport/approve`, {
+        method: 'POST',
+        headers: {
+          Cookie: '__Host-op-sso=cookie',
+          Origin: issuer,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ tx, csrf, decision: 'approve' }).toString(),
+      });
+      return { tx, approveRes };
+    };
+
+    const defaultLink = await seedLinkOnly(worker, 'DEFAULT LINK');
+    assert.equal(defaultLink.approveRes.status, 200);
+    assert.ok(!(await defaultLink.approveRes.text()).includes('アプリに戻る'));
+
+    const okLink = await seedLinkOnly(completionOkWorker, 'RETURN OK');
+    assert.equal(okLink.approveRes.status, 200);
+    assert.equal(okLink.approveRes.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(okLink.approveRes.headers.get('x-content-type-options'), 'nosniff');
+    const okHtml = await okLink.approveRes.text();
+    assert.ok(
+      okHtml.includes(
+        "<a href='https://send.sorane.dev/identity/complete' rel='noopener noreferrer'>アプリに戻る</a>",
+      ),
+      okHtml,
+    );
+
+    const badLink = await seedLinkOnly(completionBadWorker, 'RETURN BAD');
+    assert.equal(badLink.approveRes.status, 503);
+    const badRow = (await DB.prepare(
+      'SELECT state FROM identity_passport_transaction WHERE tx_id=?',
+    )
+      .bind(badLink.tx)
+      .first()) as { state: string } | null;
+    assert.equal(badRow?.state, 'pending');
+    const badDoc = await DB.prepare('SELECT document_id FROM identity_document WHERE document_id=?')
+      .bind(badLink.tx)
+      .first();
+    assert.equal(badDoc, null);
   } finally {
     await harness.close();
   }

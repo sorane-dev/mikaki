@@ -333,6 +333,9 @@ pub(crate) async fn approve_post(
         return error(409, "transaction_unavailable");
     };
     if is_link_only(&pending.holder_json) {
+        let Ok(completion) = link_completion_url(&ctx) else {
+            return error(503, "issuer_unavailable");
+        };
         let Some((current_policy, doc_policy_hash, policy_until)) = active_policy(&ctx.env)? else {
             return error(409, "transaction_unavailable");
         };
@@ -381,8 +384,10 @@ pub(crate) async fn approve_post(
         if !passport_changed || !link_changed {
             return error(409, "transaction_unavailable");
         }
-        return Response::builder().with_header("Cache-Control", "no-store")?
-            .from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>紐付け完了</title><p>旅券の検証済み属性をアカウントに紐付けました。</p><a href=/identity>紐付けた属性を確認</a></html>");
+        return link_complete_response(
+            "旅券の検証済み属性をアカウントに紐付けました。",
+            completion.as_deref(),
+        );
     }
     let r = db
         .prepare("UPDATE identity_passport_transaction SET state='approved',csrf_hash=NULL WHERE tx_id=?1 AND csrf_hash=?2 AND session_hash=?3 AND account_id=?4 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?5 AND holder_json=?6 AND EXISTS(SELECT 1 FROM account_security a WHERE a.account_id=identity_passport_transaction.account_id AND a.active=1 AND a.epoch=identity_passport_transaction.epoch)")
