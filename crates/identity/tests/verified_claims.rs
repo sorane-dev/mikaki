@@ -4,7 +4,7 @@ use mikaki_identity::{
     verified_claims::{
         Error, MAX_REQUEST_BYTES, PassportProjection, TRUST_FRAMEWORK_IC_DOCUMENT_PA_V1,
         VerifiedClaimName, VerifiedClaimsRequest, VerifiedIdentitySource, format_rfc3339_utc,
-        linked_passport_document_from_projection,
+        linked_passport_document_from_projection, validate_link_completion_url,
     },
 };
 use serde_json::{Value, json};
@@ -633,4 +633,45 @@ fn card_verified_document_json_remains_backwards_compatible() {
     assert!(roundtrip["attributes"].get("nationality").is_none());
     assert!(roundtrip.get("checked_data_groups").is_none());
     assert!(roundtrip.get("evidence_valid_until").is_none());
+}
+
+#[test]
+fn link_completion_url_enforces_https_domain_separation_and_no_query() {
+    assert_eq!(
+        validate_link_completion_url(
+            "https://send.sorane.dev/identity/complete",
+            "https://app.mikaki.org"
+        ),
+        Ok("https://send.sorane.dev/identity/complete".to_owned())
+    );
+
+    let too_long = format!("https://send.sorane.dev/{}", "a".repeat(250));
+    for invalid in [
+        "",
+        "http://send.sorane.dev/identity/complete",
+        "https://app.mikaki.org/identity/complete",
+        "https://APP.MIKAKI.ORG/identity/complete",
+        "https://send.sorane.dev/identity/complete?tx=1",
+        "https://send.sorane.dev/identity/complete#done",
+        "https://user@send.sorane.dev/identity/complete",
+        "https://send.sorane.dev:8443/identity/complete",
+        "https://send.sorane.dev/",
+        "https://send.sorane.dev",
+        "https://send.sorane.dev/identity//complete",
+        "https://127.0.0.1/identity/complete",
+        "https://localhost/identity/complete",
+        "https://service.local/identity/complete",
+        "https://service.internal/identity/complete",
+        "soranesend://complete",
+        "https://send.sorane.dev/identity/../complete",
+        "https://Send.Sorane.Dev/identity/complete",
+        "https://send.sorane.dev/identity/complete ",
+        too_long.as_str(),
+    ] {
+        assert_eq!(
+            validate_link_completion_url(invalid, "https://app.mikaki.org"),
+            Err(Error::InvalidRequest),
+            "expected rejection for {invalid:?}"
+        );
+    }
 }

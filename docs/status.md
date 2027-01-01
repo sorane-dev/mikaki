@@ -1,6 +1,6 @@
 # Project status
 
-**Reviewed 2026-12-31 JST.** Mikaki focuses on a four-pillar Identity Provider
+**Reviewed 2027-01-01 JST.** Mikaki focuses on a four-pillar Identity Provider
 scope ([ADR 0018](adr/0018-idp-focused-slimming.md),
 [ADR 0019](adr/0019-bounded-delegation-core.md)) with near-term execution
 prioritized on **Base IdP consolidation** and the **Verified-Identity-First IdP
@@ -42,16 +42,22 @@ result, or proof that later main-branch PRs below are deployed in production.
   chosen per [ADR 0020](adr/0020-verified-identity-idp-profile.md).
 - **Verified-identity foundation ([ADR 0020](adr/0020-verified-identity-idp-profile.md)):**
   Japanese passport `DG11` verification and `link_only` intake mode (`#412`,
-  `f8b32aba`) and the portable OID4IDA 1.0 `verified_claims` profile
+  `f8b32aba`), the portable OID4IDA 1.0 `verified_claims` profile
   ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`,
-  `020dced4`) are merged on `main`. Worker `/par` + `/userinfo` wiring behind a
-  default-disabled flag is tracked separately and Discovery remains unadvertised.
-- **Two-tier conformance CI:**
+  `020dced4`), default-disabled Worker `/par` + `/userinfo` `verified_claims`
+  wiring (`#418`, `82384c25`), atomic Passport `link_only` approval into
+  `/identity`, `/identity/release`, and `verified_claims` UserInfo (`#420`,
+  `5a371bb5`), and the [`sorane-dev/send` HTTPS JSON intake contract](sorane-send-intake-contract.md)
+  with validated `IDENTITY_LINK_COMPLETION_URL` support are on `main`.
+  `IDENTITY_VERIFIED_CLAIMS_ENABLED` defaults disabled and Discovery remains
+  unadvertised (`claims_parameter_supported: false`).
+- **Two-tier conformance and security hardening:**
   OIDC conformance workflow and baseline gate (`#413`, `#414`, upgraded to
-  `release-v5.3.7` in `#421` — 102 modules across 5 plans) and HAIP
-  Issuer/Wallet conformance workflow (`#415`, `#417`, `#421` — 61×2 Issuer
-  modules, 16×2 Wallet runs, and pinned `eudi-dev@7129ed52` interop) are active
-  on `main`, with FIDO2 conformance adapter regressions in `ci.yml`. See
+  `release-v5.3.7` in `#421`, `3f1e586b` — 102 modules across 5 plans), HAIP
+  Issuer/Wallet conformance workflow (`#415`, `964fa131`, `#417`, `#421` — 61×2
+  Issuer modules, 16×2 Wallet runs, and pinned `eudi-dev@7129ed52` interop),
+  FIDO2 conformance adapter regressions in `ci.yml`, and `SORANE-SEC-GL`
+  hardening (`#422`, `efd4b17b`) are active on `main`. See
   [certification readiness & CI matrix](conformance-certification-readiness.md).
 
 The [2026-10-05 cutover record](production-reset-2026-10-05.md) remains the
@@ -67,7 +73,7 @@ resetting the existing Owner account, Passkey or Vault keys.
 | Selected sharing and AI proposals | Separate name UserInfo approvals, selected name/OwnerNote Agent grants, proposal capability/review and exact approved saves are in source. Synthetic v2 name/note local Codex reads are qualified. | Production sharing policy and hosted Agent remain disabled. Real-owner use, persistent-client revocation and conversation excerpts remain under #113. |
 | Bounded delegation (`#352`) | Portable core (`#403`), RFC 8693 / `at+jwt` / DPoP RS (`#404`), bridge, Reference OP/RS/RP E2E, and [consent model](delegation-consent-model.md) (`#410`) are merged on `main` (**locally verified, not deployed**). | Held dormant per [ADR 0020](adr/0020-verified-identity-idp-profile.md) until a concrete AI agent and resource server use case is chosen. |
 | Repository-work orchestration | **Retired on `main`** via Phase 4b-1 (`#406`) and Phase 4b-2 (`#411`). Historical schema/checkpoint retained read-only for Phase 4c. | `#199`–`#202` superseded under [ADR 0019](adr/0019-bounded-delegation-core.md). Decommission `work_*` D1 tables and `WorkCheckpointService` via a separate reviewed Phase 4c rollout. |
-| Verified identity & Identity Wallet | Passport `DG11` + `link_only` (`#412`), portable OID4IDA `verified_claims` core ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`), `link_only` `verified_claims` UserInfo wiring (`#420`), and two-tier HAIP conformance CI (`#415`, `#417`, `#421` — `release-v5.3.7`, 61×2 Issuer, 16×2 Wallet, `eudi-dev@7129ed52`) are on `main` (**locally verified**). Recorded deployment baseline still uses [operator-confirmed card test issuance](identity-test-deployment.md#operator-confirmed-card-test-activation--2026-10-15). | Connect `sorane-dev/send` HTTPS JSON intake and qualify Web RP `verified_claims` (ADR 0020 Stages 2–3) before advertising in Discovery. Physical cards/devices #117, external wallets #118, suite/review/certification #119 and ISO transports #120 remain open. |
+| Verified identity & Identity Wallet | Passport `DG11` + `link_only` (`#412`), portable OID4IDA `verified_claims` core ([`ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md), `#416`), default-disabled Worker `/par` + `/userinfo` (`#418`), Passport `link_only` → `verified_claims` E2E (`#420`), [`sorane-dev/send` intake contract](sorane-send-intake-contract.md) + `IDENTITY_LINK_COMPLETION_URL`, and two-tier HAIP conformance CI (`#415`, `#417`, `#421` — `release-v5.3.7`, 61×2 Issuer, 16×2 Wallet, `eudi-dev@7129ed52`) are on `main` (**locally/CI-verified, not claimed deployed**). Recorded deployment baseline still uses [operator-confirmed card test issuance](identity-test-deployment.md#operator-confirmed-card-test-activation--2026-10-15). | Integrate `sorane-dev/send` client against the v1 HTTPS JSON contract and pass named Web RP interoperability before advertising `verified_claims` in Discovery (ADR 0020 Stages 2–3). Physical cards/devices #117, external wallets #118, suite/review/certification #119 and ISO transports #120 remain open. |
 | Portable WebAuthn | Recorded native/Wasm FIDO2 Server Conformance Tools 1.9.2 run passed 167 cases with MDS 3.0 compatibility; adapter HTTP/MDS regressions run in CI (`#417`). | Formal certification, MDS 3.1.1 and intended-device coverage remain separate. See [certification readiness](webauthn-certification-readiness.md). |
 | Capacity and storage | Ingress/retention, bounded GC and service ownership are deployed; selected local RP/Agent/UserInfo measurements exist. | Representative mixed/sustained remote load, cost and alerts #106; storage contracts #107; measured adoption decisions for DO #108, audit delivery #110 and PostgreSQL #111. |
 | Build and release | Required native, Worker/browser, Android, dependency, authority, OIDC, and HAIP lanes run in CI. | Production backup/restore, recovery fencing, monitoring and device/standards acceptance remain independent. Native coverage is not whole-product coverage. |
@@ -79,7 +85,9 @@ Evidence owners: [client operations](rp-client-operations.md),
 [Owner keys](vault-owner-key-contract.md), [selected record grants](vault-record-agent-grants.md),
 [bounded delegation consent model](delegation-consent-model.md),
 [trust framework `ic-document-pa/v1`](trust-framework-ic-document-pa-v1.md),
-[Identity](identity-card-issuance.md) and
+[`sorane-dev/send` intake contract](sorane-send-intake-contract.md),
+[Identity](identity-card-issuance.md),
+[certification readiness & CI matrix](conformance-certification-readiness.md), and
 [#119 selected-Issuer evidence](https://github.com/masanork/mikaki/issues/119#issuecomment-6115002752),
 [signed-metadata SKIPs](https://github.com/masanork/mikaki/issues/119#issuecomment-6125870830) and
 [cross-client PAR REVIEWs](https://github.com/masanork/mikaki/issues/119#issuecomment-6126644830).
@@ -89,8 +97,8 @@ Evidence owners: [client operations](rp-client-operations.md),
 Per [ADR 0020](adr/0020-verified-identity-idp-profile.md):
 
 1. **Stage 1 — Base IdP consolidation:** keep status/roadmap/evidence honest (`CODE-PRIN-02`), close deferred real-device Passkey/OIDC/Vault acceptance (`#4`/`#5`/`#6`/`#112`), establish all-passkey-loss recovery policy and administrator continuity (`#114`), and onboard a second real RP alongside Docs RP.
-2. **Stage 2 — External NFC intake via `sorane-dev/send`:** integrate over the versioned HTTPS JSON intake contract (`link_only` mode; Passport `DG1` + optional `DG11` first, then My Number Card and Driving License after `#117` physical qualification).
-3. **Stage 3 — Web RP `verified_claims` output:** wire default-disabled authenticated PAR + UserInfo behind `IDENTITY_VERIFIED_CLAIMS_ENABLED`, pass negative controls and named Web RP interoperability before enabling Discovery advertisement.
+2. **Stage 2 — External NFC intake via `sorane-dev/send`:** integrate the client against the [versioned HTTPS JSON intake contract](sorane-send-intake-contract.md) (`link_only` mode + `IDENTITY_LINK_COMPLETION_URL`; Passport `DG1` + optional `DG11` server path is ready on `main`, My Number Card and Driving License await `#117` physical qualification).
+3. **Stage 3 — Web RP `verified_claims` output:** default-disabled authenticated PAR + UserInfo behind `IDENTITY_VERIFIED_CLAIMS_ENABLED` (`#418`, `#420`) is on `main`; pass named Web RP interoperability and deploy before enabling Discovery advertisement.
 4. **Stage 4 — Demand-driven follow-ups:** external Wallet OID4VCI/HAIP (`#116`, `#118`, `#119`), Bounded Delegation wire endpoints (`#352`, [ADR 0019](adr/0019-bounded-delegation-core.md)) when a concrete AI agent use case is chosen, Phase 4c D1/checkpoint decommissioning, and measured capacity/backend decisions (`#106`–`#111`).
 
 The [roadmap](roadmap.md) records longer-term stages and dependencies.

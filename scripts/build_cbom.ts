@@ -34,7 +34,12 @@ const ASSETS: Asset[] = [
   [
     'X-Wing (ML-KEM-768+X25519) Vault recipient encapsulation',
     'algorithm',
-    { primitive: 'kem', algorithmFamily: 'X-Wing', cryptoFunctions: ['encapsulate'] },
+    {
+      primitive: 'kem',
+      algorithmFamily: 'ML-KEM',
+      parameterSetIdentifier: 'X-Wing',
+      cryptoFunctions: ['encapsulate'],
+    },
     'crates/worker/ui/vault-recipient-envelope.ts',
     'ml_kem768_x25519.encapsulate',
   ],
