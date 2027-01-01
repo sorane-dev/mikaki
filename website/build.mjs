@@ -1,11 +1,14 @@
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 import { weaveProfile } from '../crates/worker/ui/woven-gate.ts';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { header, footer, escape } from './layout.mjs';
+const sri = (bytes) => `sha384-${createHash('sha384').update(bytes).digest('base64')}`;
 const op = JSON.parse(
   await readFile(new URL('../crates/worker/wrangler.production.jsonc', import.meta.url)),
 );
 const base = new URL('./', import.meta.url);
+const assetHashes = new Map();
 for (const dir of ['public', 'app-public']) {
   await mkdir(new URL(dir, base), { recursive: true });
   await rm(new URL(`${dir}/fonts`, base), { recursive: true, force: true });
@@ -19,21 +22,47 @@ for (const dir of ['public', 'app-public']) {
   });
   const profile = weaveProfile(dir === 'public' ? 'https://mikaki.org' : 'https://app.mikaki.org');
   const css = await readFile(new URL('style.css', base), 'utf8');
-  await writeFile(
-    new URL(`${dir}/style.css`, base),
-    `${css}\n.scene{--hue:${profile.hue};--step:${profile.spacing / 2}px;--angle:${profile.grainAngle}deg}`,
-  );
+  const compiledCss = `${css}\n.scene{--hue:${profile.hue};--step:${profile.spacing / 2}px;--angle:${profile.grainAngle}deg}`;
+  await writeFile(new URL(`${dir}/style.css`, base), compiledCss);
+  const fontsCss = await readFile(new URL(`${dir}/fonts/fonts.css`, base));
+  const siteJs = await readFile(new URL(`${dir}/site.js`, base));
+  assetHashes.set(dir, {
+    fontsCss: sri(fontsCss),
+    styleCss: sri(compiledCss),
+    siteJs: sri(siteJs),
+  });
   await writeFile(
     new URL(`${dir}/favicon.svg`, base),
     await readFile(new URL('../branding/mikaki-mark.svg', base)),
   );
+  const origin = dir === 'public' ? 'https://mikaki.org' : 'https://app.mikaki.org';
+  await mkdir(new URL(`${dir}/.well-known`, base), { recursive: true });
+  await writeFile(
+    new URL(`${dir}/.well-known/security.txt`, base),
+    [
+      'Contact: mailto:security@sorane.dev',
+      'Contact: https://github.com/masanork/mikaki/security/advisories/new',
+      'Preferred-Languages: ja, en',
+      `Canonical: ${origin}/.well-known/security.txt`,
+      'Expires: 2027-06-30T00:00:00Z',
+      '',
+    ].join('\n'),
+  );
   await writeFile(
     new URL(`${dir}/_headers`, base),
     `/*
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Permissions-Policy: accelerometer=(), camera=(), geolocation=(), microphone=()
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Cache-Control: public, max-age=300
+
+/.well-known/security.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
 
 /fonts/*.woff2
   ! Cache-Control
@@ -45,8 +74,9 @@ const document = (host, title, body, lang = 'ja', path = '/', noindex = false) =
   const ja = lang === 'ja';
   const origin = 'https://mikaki.org';
   const app = host === 'app.mikaki.org';
+  const hashes = assetHashes.get(app ? 'app-public' : 'public');
   const languageUrl = path.startsWith('/en/') ? path.replace('/en/', '/') : `/en${path}`;
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${app ? (ja ? 'mikakiアプリとWeb版の利用案内。' : 'Using the mikaki application and Web service.') : ja ? 'mikakiの公式サイト。' : 'The official mikaki website.'}">${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="https://${host}${path}">`}<title>${escape(title)} · mikaki</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/fonts/fonts.css"><link rel="stylesheet" href="/style.css"></head><body>${header(lang, 'index', { origin, languageUrl })}<main class="app-main" id="main-content" tabindex="-1"><p class="eyebrow">${app ? (ja ? 'mikakiアプリ' : 'mikaki application') : 'mikaki'}</p>${body}</main>${footer(lang, { origin })}</body></html>`;
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${app ? (ja ? 'mikakiアプリとWeb版の利用案内。' : 'Using the mikaki application and Web service.') : ja ? 'mikakiの公式サイト。' : 'The official mikaki website.'}">${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="https://${host}${path}">`}<title>${escape(title)} · mikaki</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/fonts/fonts.css" integrity="${hashes.fontsCss}" crossorigin="anonymous"><link rel="stylesheet" href="/style.css" integrity="${hashes.styleCss}" crossorigin="anonymous"></head><body>${header(lang, 'index', { origin, languageUrl })}<main class="app-main" id="main-content" tabindex="-1"><p class="eyebrow">${app ? (ja ? 'mikakiアプリ' : 'mikaki application') : 'mikaki'}</p>${body}</main>${footer(lang, { origin })}</body></html>`;
 };
 for (const lang of ['ja', 'en']) {
   const ja = lang === 'ja';

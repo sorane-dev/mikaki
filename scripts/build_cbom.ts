@@ -32,6 +32,20 @@ function signatureAsset(
 
 const ASSETS: Asset[] = [
   [
+    'X-Wing (ML-KEM-768+X25519) Vault recipient encapsulation',
+    'algorithm',
+    { primitive: 'kem', algorithmFamily: 'X-Wing', cryptoFunctions: ['encapsulate'] },
+    'crates/worker/ui/vault-recipient-envelope.ts',
+    'ml_kem768_x25519.encapsulate',
+  ],
+  [
+    'HKDF-SHA-384 Vault recipient KDF',
+    'algorithm',
+    { primitive: 'kdf', algorithmFamily: 'HKDF', cryptoFunctions: ['keyderive'] },
+    'crates/worker/ui/vault-recipient-envelope.ts',
+    "'SHA-384'",
+  ],
+  [
     'ML-KEM-768 Vault recipient encapsulation',
     'algorithm',
     { primitive: 'kem', algorithmFamily: 'ML-KEM', cryptoFunctions: ['encapsulate'] },
@@ -166,12 +180,22 @@ export async function buildCbom(
       [assetType === 'algorithm' ? 'algorithmProperties' : 'relatedCryptoMaterialProperties']:
         properties,
     };
+    const props = [{ name: 'mikaki:source', value: source }];
+    if (assetType === 'algorithm') {
+      const prim = properties.primitive;
+      const fam = properties.algorithmFamily;
+      if (prim === 'signature' && (fam === 'ECDSA' || fam === 'RSASSA-PKCS1' || fam === 'EdDSA')) {
+        props.push({ name: 'ca:target-migration-date', value: '2035-12-31' });
+      } else if (prim === 'key-agree' || fam === 'RSA' || fam === 'X25519') {
+        props.push({ name: 'ca:target-migration-date', value: '2031-12-31' });
+      }
+    }
     components.push({
       type: 'cryptographic-asset',
       name,
       'bom-ref': `crypto:${name.toLowerCase().replaceAll(' ', '-')}`,
       cryptoProperties,
-      properties: [{ name: 'mikaki:source', value: source }],
+      properties: props,
     });
   }
   const serial = uuid5Url(`mikaki-${component}-${profile}-cbom:${revision}`);

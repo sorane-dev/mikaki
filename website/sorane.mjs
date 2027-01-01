@@ -35,6 +35,10 @@ const screenshotDir = join(site, 'screenshots/onboarding');
 mkdirSync(join(site, 'public/screenshots/onboarding'), { recursive: true });
 for (const file of readdirSync(screenshotDir).filter((file) => file.endsWith('.png')))
   copyFileSync(join(screenshotDir, file), join(site, 'public/screenshots/onboarding', file));
+const sri = (bytes) => `sha384-${createHash('sha384').update(bytes).digest('base64')}`;
+const fontsCssSri = sri(readFileSync(join(site, 'public/fonts/fonts.css')));
+const styleCssSri = sri(readFileSync(join(site, 'public/style.css')));
+const siteJsSri = sri(readFileSync(join(site, 'public/site.js')));
 const pageHashes = new Map();
 for (const lang of ['ja', 'en']) {
   const prefix = lang === 'ja' ? '' : 'en/';
@@ -131,7 +135,7 @@ for (const lang of ['ja', 'en']) {
         const items = headings
           .map(([, id, heading]) => {
             const label = escapeHtml(headingText(heading));
-            return `<li><a href="#${id}">${label}</a></li>`;
+            return `<li><a href="#${escapeHtml(id)}">${label}</a></li>`;
           })
           .join('');
         const label = ja ? 'このページの内容' : 'On this page';
@@ -142,7 +146,7 @@ for (const lang of ['ja', 'en']) {
       body = `${breadcrumbs(slug, lang)}<div class="article-layout${group ? '' : ' no-sidebar'}">${sectionNav(slug, lang)}<main class="article-main" id="main-content" tabindex="-1"><header class="article-header"><p class="eyebrow">${escapeHtml(group?.labels[lang] ?? (ja ? '招待・連携相談' : 'Invitations and integration'))}</p><h1 class="article-title">${escapeHtml(concept.title)}</h1></header><article class="prose">${content}</article></main></div>`;
     }
     const social = `<meta property="og:image" content="${imageUrl}"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${escapeHtml(imageAlt)}"><meta name="twitter:image" content="${imageUrl}"><meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}">`;
-    const html = `<!doctype html><html lang="${lang}"><head>${head}${social}<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/fonts/fonts.css"><link rel="stylesheet" href="/style.css"><script type="module" src="/site.js"></script></head><body>${header(lang, slug)}${body}${footer(lang)}</body></html>`;
+    const html = `<!doctype html><html lang="${lang}"><head>${head}${social}<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/fonts/fonts.css" integrity="${fontsCssSri}" crossorigin="anonymous"><link rel="stylesheet" href="/style.css" integrity="${styleCssSri}" crossorigin="anonymous"><script type="module" src="/site.js" integrity="${siteJsSri}" crossorigin="anonymous"></script></head><body>${header(lang, slug)}${body}${footer(lang)}</body></html>`;
     writeFileSync(join(site, 'public', rel), html);
     copyFileSync(
       join(site, 'dist', rel.replace('.html', '.md')),

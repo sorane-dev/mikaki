@@ -7,6 +7,18 @@ test('CBOM crypto inventory is source-checked for worker and userinfo-claim-work
   const normal = await buildCbom();
   assert.ok(normal.components.some((item) => item.name === 'ES256 native OIDC signer'));
   assert.ok(normal.components.some((item) => item.name === 'ES256 native OIDC verifier'));
+  assert.ok(
+    normal.components.some(
+      (item) => item.name === 'X-Wing (ML-KEM-768+X25519) Vault recipient encapsulation',
+    ),
+  );
+  assert.ok(normal.components.some((item) => item.name === 'HKDF-SHA-384 Vault recipient KDF'));
+  const es256 = normal.components.find((item) => item.name === 'ES256 native OIDC signer');
+  assert.ok(
+    es256?.properties?.some(
+      (p) => p.name === 'ca:target-migration-date' && p.value === '2035-12-31',
+    ),
+  );
   assert.ok(normal.components.every((item) => !item.name.includes('Chat')));
   assert.deepEqual(normal.metadata.properties, [
     { name: 'mikaki:release-profile', value: 'default' },

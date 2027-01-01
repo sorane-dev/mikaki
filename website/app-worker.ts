@@ -6,14 +6,23 @@ export default {
       url.pathname === '/oidc/native/callback' ||
       url.pathname === '/identity/issuance/callback'
     ) {
-      if (request.method !== 'GET') return new Response('Not found', { status: 404 });
+      const securityHeaders = {
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+        'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+        'Permissions-Policy': 'accelerometer=(), camera=(), geolocation=(), microphone=()',
+      };
+      if (request.method !== 'GET')
+        return new Response('Not found', { status: 404, headers: securityHeaders });
       // Drop the entire query: never expose or forward an authorization code/state.
       return new Response(null, {
         status: 303,
         headers: {
           Location: '/native-link-help',
-          'Cache-Control': 'no-store',
-          'Referrer-Policy': 'no-referrer',
+          ...securityHeaders,
         },
       });
     }
