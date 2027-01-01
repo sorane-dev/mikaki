@@ -61,6 +61,13 @@ pub fn authorize(
     state_limit: usize,
     nonce_limit: usize,
 ) -> bool {
+    let max_bytes = state_limit
+        .saturating_add(nonce_limit)
+        .saturating_add(8192)
+        .min(65536);
+    if mikaki_webauthn::strict_json(input, max_bytes, 4).is_err() {
+        return false;
+    }
     let Ok(request) = serde_json::from_str::<mikaki_oidc::Authorization>(input) else {
         return false;
     };

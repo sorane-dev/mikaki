@@ -33,8 +33,17 @@ impl BerTlv {
     }
 }
 
-/// Parse BER-TLV data with recursive support for constructed tags.
+/// Parse BER-TLV data with recursive support for constructed tags (bounded depth).
 pub fn parse_ber_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
+    parse_ber_tlv_depth(data, 0)
+}
+
+fn parse_ber_tlv_depth(data: &[u8], depth: usize) -> Result<Vec<BerTlv>, CivError> {
+    if depth >= 32 {
+        return Err(CivError::InvalidData(
+            "TLV nesting depth exceeded".to_string(),
+        ));
+    }
     let mut tlvs = Vec::new();
     let mut i = 0;
 
@@ -45,9 +54,14 @@ pub fn parse_ber_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
 
         // Multi-byte tag
         if (first_tag_byte & 0x1F) == 0x1F {
+            let mut tag_bytes = 0usize;
             while i < data.len() {
+                if tag_bytes >= 3 {
+                    return Err(CivError::InvalidData("TLV tag too long".to_string()));
+                }
                 let next_byte = data[i];
                 tag = (tag << 8) | (next_byte as u32);
+                tag_bytes += 1;
                 i += 1;
                 if (next_byte & 0x80) == 0 {
                     break;
@@ -67,7 +81,10 @@ pub fn parse_ber_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
             len = first_len_byte as usize;
         } else {
             let len_len = (first_len_byte & 0x7F) as usize;
-            if i + len_len > data.len() {
+            if len_len == 0
+                || len_len > 4
+                || i.checked_add(len_len).is_none_or(|end| end > data.len())
+            {
                 return Err(CivError::InvalidData("TLV length truncated".to_string()));
             }
             let mut l: usize = 0;
@@ -78,7 +95,10 @@ pub fn parse_ber_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
             len = l;
         }
 
-        if i + len > data.len() {
+        let Some(end) = i.checked_add(len) else {
+            return Err(CivError::InvalidData("TLV length overflow".to_string()));
+        };
+        if end > data.len() {
             return Err(CivError::InvalidData(format!(
                 "TLV value length {} exceeds remaining data {}",
                 len,
@@ -86,13 +106,22 @@ pub fn parse_ber_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
             )));
         }
 
-        let value = &data[i..i + len];
+        let value = &data[i..end];
         let mut children = Vec::new();
 
         // If constructed tag (bit 6 is 1), try parsing children
         if (first_tag_byte & 0x20) != 0 && len > 0 {
-            if let Ok(c) = parse_ber_tlv(value) {
-                children = c;
+            if depth + 1 >= 32 {
+                return Err(CivError::InvalidData(
+                    "TLV nesting depth exceeded".to_string(),
+                ));
+            }
+            match parse_ber_tlv_depth(value, depth + 1) {
+                Ok(c) => children = c,
+                Err(CivError::InvalidData(msg)) if msg == "TLV nesting depth exceeded" => {
+                    return Err(CivError::InvalidData(msg));
+                }
+                Err(_) => {}
             }
         }
 
@@ -101,7 +130,7 @@ pub fn parse_ber_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
             value: value.to_vec(),
             children,
         });
-        i += len;
+        i = end;
     }
 
     Ok(tlvs)
@@ -147,6 +176,9 @@ pub fn parse_jpdl_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
             len = first_len_byte as usize;
         } else {
             let len_bytes_count = (first_len_byte & 0x7F) as usize;
+            if len_bytes_count == 0 || len_bytes_count > 4 {
+                break;
+            }
             for _ in 0..len_bytes_count {
                 if i >= data.len() {
                     break;
@@ -156,7 +188,7 @@ pub fn parse_jpdl_tlv(data: &[u8]) -> Result<Vec<BerTlv>, CivError> {
             }
         }
 
-        if i + len > data.len() {
+        if i.checked_add(len).is_none_or(|end| end > data.len()) {
             // Truncated or invalid length, but let's take what we can
             let remaining = data.len() - i;
             let value = &data[i..i + remaining];
@@ -335,7 +367,7 @@ impl MrzUtils {
             return None;
         }
         let line2 = lines[1];
-        if line2.len() < 28 {
+        if line2.len() < 28 || !line2.is_ascii() {
             return None;
         }
         // Document number (0-9) + check digit + DOB (13-18) + check digit + expiry (21-26) + check digit
@@ -359,7 +391,7 @@ pub struct DateUtils;
 impl DateUtils {
     /// Parse YYMMDD format (used in Passport MRZ).
     pub fn parse_yymmdd(s: &str) -> Result<String, CivError> {
-        if s.len() != 6 {
+        if s.len() != 6 || !s.is_ascii() {
             return Err(CivError::InvalidData("Invalid date length".to_string()));
         }
         let year_short: i32 = s[0..2]
@@ -387,7 +419,7 @@ impl DateUtils {
 
     /// Parse YYMMDD as expiration date (prefer near-future dates).
     pub fn parse_yymmdd_expiration(s: &str) -> Result<String, CivError> {
-        if s.len() != 6 {
+        if s.len() != 6 || !s.is_ascii() {
             return Err(CivError::InvalidData("Invalid date length".to_string()));
         }
         let year_short: i32 = s[0..2]
@@ -418,7 +450,7 @@ impl DateUtils {
 
     /// Parse YYYYMMDD format (used in JPKI/Drivers License).
     pub fn parse_yyyymmdd(s: &str) -> Result<String, CivError> {
-        if s.len() != 8 {
+        if s.len() != 8 || !s.is_ascii() {
             return Err(CivError::InvalidData("Invalid date length".to_string()));
         }
         let year: u32 = s[0..4]
@@ -442,7 +474,7 @@ impl DateUtils {
     /// Format: [Era(1)] YYMMDD
     /// Eras: 1: Meiji, 2: Taisho, 3: Showa, 4: Heisei, 5: Reiwa
     pub fn parse_japanese_era(s: &str) -> Result<String, CivError> {
-        if s.len() != 7 {
+        if s.len() != 7 || !s.is_ascii() {
             return Err(CivError::InvalidData(
                 "Invalid Japanese era date length".to_string(),
             ));
@@ -481,7 +513,7 @@ impl DateUtils {
 
     /// Format date as Japanese era format for display.
     pub fn format_japanese_era(gengou_date: &str) -> String {
-        if gengou_date.len() != 7 {
+        if gengou_date.len() != 7 || !gengou_date.is_ascii() {
             return gengou_date.to_string();
         }
         let era = &gengou_date[0..1];
@@ -637,5 +669,40 @@ mod tests {
         assert_eq!(tlvs.len(), 1);
         assert_eq!(tlvs[0].tag, 0x12);
         assert_eq!(tlvs[0].value, vec![0xAA, 0xBB]);
+    }
+
+    #[test]
+    fn test_ber_tlv_rejects_excessive_length_octets_and_depth() {
+        // 5-octet indefinite/oversized length encoding (0x85) must be rejected without overflow.
+        let oversized = [0x01, 0x85, 0x01, 0x00, 0x00, 0x00, 0x00];
+        assert!(parse_ber_tlv(&oversized).is_err());
+
+        // Indefinite length (0x80) must be rejected.
+        let indefinite = [0x01, 0x80, 0x00, 0x00];
+        assert!(parse_ber_tlv(&indefinite).is_err());
+
+        // Constructively nested TLV deeper than 32 levels must return Err, never stack-overflow.
+        let mut nested = vec![0x01, 0x01, 0xAA];
+        for _ in 0..40 {
+            let len = nested.len();
+            let mut wrap = vec![0x30];
+            wrap.extend_from_slice(&encode_length(len));
+            wrap.extend_from_slice(&nested);
+            nested = wrap;
+        }
+        assert!(parse_ber_tlv(&nested).is_err());
+    }
+
+    #[test]
+    fn test_date_and_mrz_reject_non_ascii_without_panicking() {
+        // Multi-byte UTF-8 inputs matching ASCII byte lengths must never panic on slicing.
+        assert!(DateUtils::parse_yymmdd("あいう").is_err());
+        assert!(DateUtils::parse_yyyymmdd("あい12").is_err());
+        assert!(DateUtils::parse_japanese_era("あい1").is_err());
+        assert_eq!(DateUtils::format_japanese_era("あい1"), "あい1");
+        assert_eq!(
+            MrzUtils::extract_bac_key_material(&format!("LINE1\n{}", "あ".repeat(12))),
+            None
+        );
     }
 }

@@ -95,7 +95,7 @@
       scope = candidate;
       generation += 1;
       reason = null;
-      suspended = false;
+      suspended = !workspaceVisible();
     }
     checking = false;
     if (!reason)

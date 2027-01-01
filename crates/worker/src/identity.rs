@@ -853,8 +853,16 @@ pub async fn oauth_metadata(_req: Request, ctx: RouteContext<()>) -> worker::Res
     if !enabled(&ctx) {
         return error(404, "not_found");
     }
+    if wallet::haip_misconfigured(&ctx) {
+        return error(503, "issuer_unavailable");
+    }
     let iss = issuer(&ctx)?;
-    let mut metadata = json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"],"token_endpoint_auth_methods_supported":["none"],"pre-authorized_grant_anonymous_access_supported":true,"scopes_supported":["linked_document"]});
+    let haip_only = wallet::haip_configured(&ctx);
+    let mut metadata = if haip_only {
+        json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":[],"token_endpoint_auth_methods_supported":["attest_jwt_client_auth"],"pre-authorized_grant_anonymous_access_supported":false,"scopes_supported":["linked_document"]})
+    } else {
+        json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"],"token_endpoint_auth_methods_supported":["none"],"pre-authorized_grant_anonymous_access_supported":true,"scopes_supported":["linked_document"]})
+    };
     if passport::enabled(&ctx) {
         metadata["scopes_supported"]
             .as_array_mut()
@@ -1120,6 +1128,9 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
         )
         .await;
     }
+    if wallet::haip_misconfigured(&ctx) {
+        return error(503, "issuer_unavailable");
+    }
     if body.passport_evidence.is_some() {
         return error(400, "invalid_credential_request");
     }
@@ -1171,6 +1182,12 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
         }
     } else if dpop {
         return error(401, "invalid_token");
+    }
+    if wallet::haip(&ctx)
+        && encryption_key(&ctx)?.is_some()
+        && (!encrypted_request || response_encryption.is_none())
+    {
+        return error(400, "invalid_encryption_parameters");
     }
     let (intake_keys, batch) = if row.document_id.is_none() {
         intake_holders(&row.holder_json)?
@@ -1552,7 +1569,7 @@ pub async fn manage_get(req: Request, ctx: RouteContext<()>) -> worker::Result<R
     if items.is_empty() {
         items = "<p>紐付けられた身分証はありません。</p>".into();
     }
-    Response::builder().with_header("Cache-Control","no-store")?.with_header("Referrer-Policy","no-referrer")?.with_header("Content-Security-Policy","default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")?.from_html(format!("<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>身分証の属性</title><main><h1>紐付けた身分証の属性</h1><p>アカウント: {}</p><p>解除後は再発行できません。すでに受け取った証明書は最長5分で失効します。</p>{items}</main></html>",escape(&owner.account_id)))
+    Response::builder().with_header("Cache-Control","no-store")?.with_header("Referrer-Policy","no-referrer")?.with_header("X-Content-Type-Options","nosniff")?.with_header("Content-Security-Policy","default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")?.from_html(format!("<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>身分証の属性</title><main><h1>紐付けた身分証の属性</h1><p>アカウント: {}</p><p>解除後は再発行できません。すでに受け取った証明書は最長5分で失効します。</p>{items}</main></html>",escape(&owner.account_id)))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1610,6 +1627,12 @@ pub async fn purge(env: &worker::Env) -> worker::Result<()> {
     }
     if db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='identity_passport_transaction'").first::<Value>(None).await?.is_some() {
         db.prepare("DELETE FROM identity_passport_transaction WHERE tx_id IN (SELECT tx_id FROM identity_passport_transaction WHERE expires_at<=unixepoch() LIMIT 1000)").run().await?;
+    }
+    if db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='identity_attester_challenge'").first::<Value>(None).await?.is_some() {
+        db.prepare("DELETE FROM identity_attester_challenge WHERE challenge_hash IN (SELECT challenge_hash FROM identity_attester_challenge WHERE expires_at<=unixepoch() LIMIT 1000)").run().await?;
+    }
+    if db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='identity_wallet_attestation_replay'").first::<Value>(None).await?.is_some() {
+        db.prepare("DELETE FROM identity_wallet_attestation_replay WHERE replay_hash IN (SELECT replay_hash FROM identity_wallet_attestation_replay WHERE expires_at<=unixepoch() LIMIT 1000)").run().await?;
     }
     db.prepare("DELETE FROM identity_nonce WHERE nonce_hash IN (SELECT nonce_hash FROM identity_nonce WHERE expires_at<=unixepoch() LIMIT 1000)").run().await?;
     Ok(())

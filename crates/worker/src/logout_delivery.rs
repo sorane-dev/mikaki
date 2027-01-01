@@ -406,8 +406,23 @@ async fn deliver(
 ) -> worker::Result<Option<u16>> {
     let uri = url::Url::parse(&row.logout_uri)
         .map_err(|_| worker::Error::RustError("invalid logout destination".into()))?;
+    let issuer_host = url::Url::parse(issuer)
+        .ok()
+        .and_then(|url| url.host_str().map(|host| host.to_ascii_lowercase()));
+    let forbidden_host = match uri.host() {
+        Some(url::Host::Domain(domain)) => {
+            let lower = domain.to_ascii_lowercase();
+            lower == "localhost"
+                || lower.ends_with(".localhost")
+                || lower.ends_with(".local")
+                || lower.ends_with(".internal")
+                || issuer_host.as_deref() == Some(lower.as_str())
+        }
+        // Reject IP literals (loopback, RFC1918, metadata) and missing hosts.
+        _ => true,
+    };
     if uri.scheme() != "https"
-        || uri.host().is_none()
+        || forbidden_host
         || !uri.username().is_empty()
         || uri.password().is_some()
         || uri.fragment().is_some()

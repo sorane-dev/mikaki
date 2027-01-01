@@ -1,12 +1,19 @@
 /** Promote verified, attested upload bundles; never build or migrate in this job. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { releaseSource } from './release-inventory.ts';
 import { promotionDirectory, verifyPreparedUpload } from './prepare-release-upload.ts';
-import { readdirSync } from 'node:fs';
 import { BASELINE_SCHEMA_QUERY } from './production-baseline.ts';
 import { assertProductionOwnerSchema } from './production-owner-schema.ts';
 import { inspectProductionMessaging } from './production-messaging-audit.ts';
@@ -19,6 +26,7 @@ import {
   activateUploadedVersion,
   productionWrangler,
   uploadedVersionView,
+  wranglerEnv,
 } from './production-wrangler.ts';
 import { assertDedicatedIdentityKey } from './identity-issuer-key.ts';
 import { identityTestTrust, productionIdentityTestProfile } from './identity-test-profile.ts';
@@ -341,6 +349,7 @@ async function main() {
     productionWrangler(args, (selected) =>
       execFileSync(join(root, 'node_modules/.bin/wrangler'), selected, {
         cwd: root,
+        env: wranglerEnv(),
         encoding: 'utf8',
         timeout: 120_000,
         maxBuffer: 4 * 1024 * 1024,
@@ -473,168 +482,178 @@ async function main() {
       workSchema,
       messagingSchema,
     );
-  const secretFile = join(process.env.RUNNER_TEMP!, 'mikaki-production-secrets.json');
   const runtimeSecrets = productionRuntimeSecrets(reviewedOp, process.env);
-  writeFileSync(secretFile, JSON.stringify(runtimeSecrets), { mode: 0o600 });
-  const record: { source: typeof source; workers: Record<string, unknown> } = {
-    source,
-    workers: {},
-  };
-  const evidence = join(root, 'artifacts/production-deployment.json');
-  // A fresh SQLite namespace requires deploy, rather than versions upload.
-  // It receives only the attested bundle; the fixed migration tag retains the
-  // namespace on later deployments. Enrollment remains a separate operation.
-  const checkpointConfigPath = 'crates/work-checkpoint-worker/wrangler.production.jsonc';
-  const checkpointConfig = JSON.parse(
-    readFileSync(join(root, checkpointConfigPath), 'utf8'),
-  ) as Config;
-  assert.equal(checkpointConfig.vars.WORK_BOOTSTRAP_PACKET_SHA256, productionWorkPacketDigest());
-  const metadataGet = cloudflareMetadataGet(
-    PRODUCTION_WORK_TARGET.account,
-    process.env.CLOUDFLARE_API_TOKEN!,
-  );
-  const opPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/mikaki-auth`;
-  const priorCopyVersion = copyBindingsStaged
-    ? await closedCopyDeployment(metadataGet, opPath)
-    : null;
-  const roster = (await metadataGet(
-    `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts`,
-  )) as { result: { id: string }[] };
-  assert.ok(
-    Array.isArray(roster.result) && roster.result.length <= 100,
-    'Bounded checkpoint resource inventory required',
-  );
-  const checkpointPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/${PRODUCTION_WORK_TARGET.checkpoint}`;
-  let priorNamespace: string | null = null;
-  if (roster.result.some(({ id }) => id === PRODUCTION_WORK_TARGET.checkpoint)) {
-    const settings = (await metadataGet(checkpointPath + '/settings')) as {
-      result: { bindings: Binding[] };
+  const secretDir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'mikaki-prod-secrets-'));
+  try {
+    const secretFile = join(secretDir, 'secrets.json');
+    writeFileSync(secretFile, JSON.stringify(runtimeSecrets), { mode: 0o600, flag: 'wx' });
+    const record: { source: typeof source; workers: Record<string, unknown> } = {
+      source,
+      workers: {},
     };
-    priorNamespace = settings.result.bindings.find((binding) => binding.name === 'CHECKPOINTS')
-      ?.namespace_id as string;
-    assert.match(
-      priorNamespace,
-      /^[a-f0-9]{32}$/,
-      'An existing checkpoint must retain its namespace',
+    const evidence = join(root, 'artifacts/production-deployment.json');
+    // A fresh SQLite namespace requires deploy, rather than versions upload.
+    // It receives only the attested bundle; the fixed migration tag retains the
+    // namespace on later deployments. Enrollment remains a separate operation.
+    const checkpointConfigPath = 'crates/work-checkpoint-worker/wrangler.production.jsonc';
+    const checkpointConfig = JSON.parse(
+      readFileSync(join(root, checkpointConfigPath), 'utf8'),
+    ) as Config;
+    assert.equal(checkpointConfig.vars.WORK_BOOTSTRAP_PACKET_SHA256, productionWorkPacketDigest());
+    const metadataGet = cloudflareMetadataGet(
+      PRODUCTION_WORK_TARGET.account,
+      process.env.CLOUDFLARE_API_TOKEN!,
     );
-    const exposure = (await metadataGet(checkpointPath + '/subdomain')) as { result: unknown };
-    checkCheckpointExposure(exposure.result);
-  }
-  if (workSchemaEnabled) {
-    assert.match(reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID!, /^[a-f0-9]{32}$/);
-    assert.equal(
-      priorNamespace,
-      reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID,
-      'Enrolled production checkpoint namespace changed or absent',
+    const opPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/mikaki-auth`;
+    const priorCopyVersion = copyBindingsStaged
+      ? await closedCopyDeployment(metadataGet, opPath)
+      : null;
+    const roster = (await metadataGet(
+      `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts`,
+    )) as { result: { id: string }[] };
+    assert.ok(
+      Array.isArray(roster.result) && roster.result.length <= 100,
+      'Bounded checkpoint resource inventory required',
     );
-  }
-  const uploadCheckpoint = await wrangler([
-    ...(priorNamespace === null ? ['deploy'] : ['versions', 'upload']),
-    join(destination, 'checkpoint/bundle/checkpoint.js'),
-    '--no-bundle',
-    '--config',
-    checkpointConfigPath,
-    ...(priorNamespace === null
-      ? []
-      : ['--tag', source.commit.slice(0, 12), '--message', `main CI ${source.commit}`]),
-  ]);
-  const checkpointId = uploadCheckpoint.match(
-    /(?:Current|Worker) Version ID:\s*([a-f0-9-]{36})/,
-  )?.[1];
-  assert.ok(checkpointId, 'Wrangler did not return the checkpoint version identity');
-  const checkpointVersion = JSON.parse(
-    await uploadedVersionView(checkpointId, checkpointConfigPath, wrangler),
-  );
-  assert.equal(checkpointVersion.id, checkpointId);
-  checkBindings(checkpointVersion, checkpointConfig);
-  const namespace = checkpointVersion.resources.bindings.find(
-    (binding: Binding) => binding.name === 'CHECKPOINTS',
-  ).namespace_id;
-  assert.ok(
-    priorNamespace === null || namespace === priorNamespace,
-    'Checkpoint deployment must retain its existing namespace',
-  );
-  if (priorNamespace !== null) {
-    await activateUploadedVersion(
-      checkpointId,
-      checkpointConfigPath,
-      `main CI ${source.commit}`,
-      wrangler,
-    );
-  }
-  record.workers.checkpoint = {
-    version_id: checkpointId,
-    namespace_id: namespace,
-    activated: true,
-  };
-  writeFileSync(evidence, `${JSON.stringify(record, null, 2)}\n`);
-  // Stage both versions and inspect bindings before changing any traffic.
-  const staged = [];
-  for (const [worker, configPath] of [
-    ['op', opConfig],
-    ['userinfo', 'crates/userinfo-claim-worker/wrangler.production.jsonc'],
-  ]) {
-    const config: Config = JSON.parse(readFileSync(join(root, configPath!), 'utf8'));
-    const history = JSON.parse(
-      await wrangler(['deployments', 'list', '--config', configPath!, '--json']),
-    );
-    const previous = history
-      .sort((a: { created_on: string }, b: { created_on: string }) =>
-        a.created_on.localeCompare(b.created_on),
-      )
-      .at(-1);
-    const args = [
-      'versions',
-      'upload',
-      join(destination, worker!, worker === 'op' ? 'bundle/service.js' : 'bundle/shim.js'),
+    const checkpointPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/${PRODUCTION_WORK_TARGET.checkpoint}`;
+    let priorNamespace: string | null = null;
+    if (roster.result.some(({ id }) => id === PRODUCTION_WORK_TARGET.checkpoint)) {
+      const settings = (await metadataGet(checkpointPath + '/settings')) as {
+        result: { bindings: Binding[] };
+      };
+      priorNamespace = settings.result.bindings.find((binding) => binding.name === 'CHECKPOINTS')
+        ?.namespace_id as string;
+      assert.match(
+        priorNamespace,
+        /^[a-f0-9]{32}$/,
+        'An existing checkpoint must retain its namespace',
+      );
+      const exposure = (await metadataGet(checkpointPath + '/subdomain')) as { result: unknown };
+      checkCheckpointExposure(exposure.result);
+    }
+    if (workSchemaEnabled) {
+      assert.match(reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID!, /^[a-f0-9]{32}$/);
+      assert.equal(
+        priorNamespace,
+        reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID,
+        'Enrolled production checkpoint namespace changed or absent',
+      );
+    }
+    const uploadCheckpoint = await wrangler([
+      ...(priorNamespace === null ? ['deploy'] : ['versions', 'upload']),
+      join(destination, 'checkpoint/bundle/checkpoint.js'),
       '--no-bundle',
       '--config',
-      configPath!,
-      ...(worker === 'op' && manifest.release_inventory.assets?.length
-        ? ['--assets', join(destination, 'op/assets')]
-        : []),
-      '--tag',
-      source.commit.slice(0, 12),
-      '--message',
-      `main CI ${source.commit}`,
-    ];
-    if (worker === 'op') args.push('--secrets-file', secretFile);
-    const upload = await wrangler(args);
-    const id = upload.match(/Worker Version ID:\s*([a-f0-9-]{36})/)?.[1];
-    assert.ok(id, 'Wrangler did not return an uploaded version ID');
-    record.workers[worker!] = { version_id: id, previous_deployment: previous, activated: false };
-    writeFileSync(evidence, `${JSON.stringify(record, null, 2)}\n`);
-    const version = JSON.parse(await uploadedVersionView(id, configPath!, wrangler));
-    assert.equal(version.id, id);
-    checkBindings(version, config);
-    staged.push({ worker: worker!, configPath: configPath!, config, id });
-  }
-  for (const item of staged) {
-    if (item.worker === 'op' && priorCopyVersion)
-      assert.equal(
-        await closedCopyDeployment(metadataGet, opPath),
-        priorCopyVersion,
-        'OP changed while the ordinary promotion was staged',
-      );
-    console.log(
-      await activateUploadedVersion(item.id, item.configPath, `main CI ${source.commit}`, wrangler),
+      checkpointConfigPath,
+      ...(priorNamespace === null
+        ? []
+        : ['--tag', source.commit.slice(0, 12), '--message', `main CI ${source.commit}`]),
+    ]);
+    const checkpointId = uploadCheckpoint.match(
+      /(?:Current|Worker) Version ID:\s*([a-f0-9-]{36})/,
+    )?.[1];
+    assert.ok(checkpointId, 'Wrangler did not return the checkpoint version identity');
+    const checkpointVersion = JSON.parse(
+      await uploadedVersionView(checkpointId, checkpointConfigPath, wrangler),
     );
-    (record.workers[item.worker] as { activated: boolean }).activated = true;
+    assert.equal(checkpointVersion.id, checkpointId);
+    checkBindings(checkpointVersion, checkpointConfig);
+    const namespace = checkpointVersion.resources.bindings.find(
+      (binding: Binding) => binding.name === 'CHECKPOINTS',
+    ).namespace_id;
+    assert.ok(
+      priorNamespace === null || namespace === priorNamespace,
+      'Checkpoint deployment must retain its existing namespace',
+    );
+    if (priorNamespace !== null) {
+      await activateUploadedVersion(
+        checkpointId,
+        checkpointConfigPath,
+        `main CI ${source.commit}`,
+        wrangler,
+      );
+    }
+    record.workers.checkpoint = {
+      version_id: checkpointId,
+      namespace_id: namespace,
+      activated: true,
+    };
     writeFileSync(evidence, `${JSON.stringify(record, null, 2)}\n`);
-    console.log(await wrangler(['triggers', 'deploy', '--config', item.configPath]));
+    // Stage both versions and inspect bindings before changing any traffic.
+    const staged = [];
+    for (const [worker, configPath] of [
+      ['op', opConfig],
+      ['userinfo', 'crates/userinfo-claim-worker/wrangler.production.jsonc'],
+    ]) {
+      const config: Config = JSON.parse(readFileSync(join(root, configPath!), 'utf8'));
+      const history = JSON.parse(
+        await wrangler(['deployments', 'list', '--config', configPath!, '--json']),
+      );
+      const previous = history
+        .sort((a: { created_on: string }, b: { created_on: string }) =>
+          a.created_on.localeCompare(b.created_on),
+        )
+        .at(-1);
+      const args = [
+        'versions',
+        'upload',
+        join(destination, worker!, worker === 'op' ? 'bundle/service.js' : 'bundle/shim.js'),
+        '--no-bundle',
+        '--config',
+        configPath!,
+        ...(worker === 'op' && manifest.release_inventory.assets?.length
+          ? ['--assets', join(destination, 'op/assets')]
+          : []),
+        '--tag',
+        source.commit.slice(0, 12),
+        '--message',
+        `main CI ${source.commit}`,
+      ];
+      if (worker === 'op') args.push('--secrets-file', secretFile);
+      const upload = await wrangler(args);
+      const id = upload.match(/Worker Version ID:\s*([a-f0-9-]{36})/)?.[1];
+      assert.ok(id, 'Wrangler did not return an uploaded version ID');
+      record.workers[worker!] = { version_id: id, previous_deployment: previous, activated: false };
+      writeFileSync(evidence, `${JSON.stringify(record, null, 2)}\n`);
+      const version = JSON.parse(await uploadedVersionView(id, configPath!, wrangler));
+      assert.equal(version.id, id);
+      checkBindings(version, config);
+      staged.push({ worker: worker!, configPath: configPath!, config, id });
+    }
+    for (const item of staged) {
+      if (item.worker === 'op' && priorCopyVersion)
+        assert.equal(
+          await closedCopyDeployment(metadataGet, opPath),
+          priorCopyVersion,
+          'OP changed while the ordinary promotion was staged',
+        );
+      console.log(
+        await activateUploadedVersion(
+          item.id,
+          item.configPath,
+          `main CI ${source.commit}`,
+          wrangler,
+        ),
+      );
+      (record.workers[item.worker] as { activated: boolean }).activated = true;
+      writeFileSync(evidence, `${JSON.stringify(record, null, 2)}\n`);
+      console.log(await wrangler(['triggers', 'deploy', '--config', item.configPath]));
+    }
+    const op = staged.find((item) => item.worker === 'op')!;
+    appendFileSync(
+      process.env.GITHUB_OUTPUT!,
+      [
+        'deployed=true',
+        `version_id=${op.id}`,
+        `source_commit=${source.commit}`,
+        `login_js_sha256=${assets.login.js}`,
+        `login_css_sha256=${assets.login.css}`,
+        `android_fingerprint=${op.config.vars.MIKAKI_ANDROID_SHA256_CERT_FINGERPRINT}`,
+        '',
+      ].join('\n'),
+    );
+  } finally {
+    rmSync(secretDir, { recursive: true, force: true });
   }
-  const op = staged.find((item) => item.worker === 'op')!;
-  appendFileSync(
-    process.env.GITHUB_OUTPUT!,
-    [
-      'deployed=true',
-      `version_id=${op.id}`,
-      `source_commit=${source.commit}`,
-      `login_js_sha256=${assets.login.js}`,
-      `login_css_sha256=${assets.login.css}`,
-      `android_fingerprint=${op.config.vars.MIKAKI_ANDROID_SHA256_CERT_FINGERPRINT}`,
-      '',
-    ].join('\n'),
-  );
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

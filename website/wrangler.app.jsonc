@@ -4,6 +4,7 @@
   "main": "app-worker.ts",
   "compatibility_date": "2026-09-28",
   "workers_dev": false,
+  "preview_urls": false,
   "routes": [
     {
       "pattern": "app.mikaki.org",
@@ -18,5 +19,14 @@
   },
   "observability": {
     "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 1,
+    },
+    "traces": {
+      "enabled": false,
+    },
   },
 }

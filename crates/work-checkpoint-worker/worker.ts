@@ -38,11 +38,11 @@ export interface Env {
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_.:-]{1,128}$/.test(v);
 const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const integer = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
-const closed = (v: unknown, keys: string[]): v is Record<string, unknown> =>
-  typeof v === 'object' &&
-  v !== null &&
-  !Array.isArray(v) &&
-  Object.keys(v).sort().join(',') === keys.sort().join(',');
+const closed = (v: unknown, keys: readonly string[]): v is Record<string, unknown> => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const actual = Object.keys(v);
+  return actual.length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+};
 function checkpoint(v: unknown): asserts v is Checkpoint {
   if (
     !closed(v, ['authority', 'epoch', 'sequence', 'tip']) ||
@@ -90,6 +90,9 @@ export class WorkCheckpoint extends DurableObject<Env> {
     );
     this.ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS effect_ledger(attempt_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
+    );
+    this.ctx.storage.sql.exec(
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_effect_ledger_slot ON effect_ledger(json_extract(body,'$.plan.namespace'),json_extract(body,'$.plan.name'))",
     );
     this.ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS mint_ledger(attempt_id TEXT PRIMARY KEY, slot TEXT UNIQUE NOT NULL, body TEXT NOT NULL)',
@@ -700,11 +703,22 @@ export class WorkCheckpoint extends DurableObject<Env> {
           previous.plan.namespace !== input.namespace ||
           previous.plan.name !== input.name ||
           previous.plan.role !== input.role ||
-          previous.plan.deadline !== input.deadline
+          previous.plan.deadline !== input.deadline ||
+          previous.plan.artifacts_account !== input.artifacts_account
         )
           throw new Error('effect_conflict');
         return { started: false, record: previous };
       }
+      if (
+        this.ctx.storage.sql
+          .exec(
+            "SELECT 1 FROM effect_ledger WHERE json_extract(body,'$.plan.namespace')=? AND json_extract(body,'$.plan.name')=? LIMIT 1",
+            input.namespace,
+            input.name,
+          )
+          .toArray().length
+      )
+        throw new Error('effect_conflict');
       if (
         s.pending ||
         !equal(s.checkpoint, input.checkpoint) ||
@@ -958,6 +972,9 @@ export class WorkCheckpointService extends WorkerEntrypoint<Env> {
 }
 /** Separately owned operator capability. No reset/unfreeze/rebase method. */
 export class WorkCheckpointAdmin extends WorkerEntrypoint<Env> {
+  fetch() {
+    return new Response(null, { status: 404 });
+  }
   bootstrap(initial: unknown, floor: unknown) {
     return object(this.env).bootstrap(initial, floor);
   }

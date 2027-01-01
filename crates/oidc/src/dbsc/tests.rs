@@ -287,3 +287,60 @@ fn registration_rejects_missing_ambiguous_and_invalid_keys() {
     c["key"]["x"] = json!(B64.encode([1u8; 31]));
     check(&h, &c);
 }
+
+#[test]
+fn dbsc_enforces_cross_purpose_separation_between_registration_and_refresh() {
+    let signer = key(7);
+    let now = 1_730_000_000;
+    let challenge = "challenge_1234567890123456";
+    let audience = "https://example.test/dbsc";
+    let mut h = header(&signer);
+    let jwk = h.as_object_mut().unwrap().remove("unused").unwrap();
+
+    // Registration proof must not carry sub (refresh session binding).
+    let mut reg_claims = claims(challenge, Some(now));
+    reg_claims["key"] = jwk.clone();
+    reg_claims["sub"] = json!("session-123");
+    assert_eq!(
+        verify_dbsc_registration(&sign(&h, &reg_claims, &signer), challenge, audience, now),
+        Err(InvalidDbscProof)
+    );
+
+    // Refresh proof must not embed a registration public key in header.jwk or claims.key.
+    let sec1 = signer.verifying_key().to_sec1_point(false);
+    let refresh_claims = json!({
+        "jti": challenge,
+        "sub": "session-123",
+        "iat": now,
+        "aud": audience
+    });
+    let mut h_with_jwk = json!({"alg": "ES256", "typ": "dbsc+jwt", "jwk": jwk});
+    assert_eq!(
+        verify_dbsc_refresh(
+            &sign(&h_with_jwk, &refresh_claims, &signer),
+            challenge,
+            sec1.as_bytes(),
+            audience,
+            "session-123",
+            now
+        ),
+        Err(InvalidDbscProof)
+    );
+    let mut c_with_key = refresh_claims;
+    c_with_key["key"] = h_with_jwk["jwk"].take();
+    assert_eq!(
+        verify_dbsc_refresh(
+            &sign(
+                &json!({"alg": "ES256", "typ": "dbsc+jwt"}),
+                &c_with_key,
+                &signer
+            ),
+            challenge,
+            sec1.as_bytes(),
+            audience,
+            "session-123",
+            now
+        ),
+        Err(InvalidDbscProof)
+    );
+}

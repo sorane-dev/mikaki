@@ -57,7 +57,9 @@
     try {
       if (purpose === 'consent') {
         const r = await post('/consent', { consent });
-        location.assign(r.location);
+        const dest = new URL(r.location, location.origin);
+        if (!['http:', 'https:'].includes(dest.protocol)) throw new Error('invalid_redirect');
+        location.assign(dest.href);
         return;
       }
       const start = await post('/ceremony/start', { purpose, invitation });
@@ -94,8 +96,10 @@
               ),
             };
       const r = await post('/ceremony/finish', { ceremony: start.ceremony, response, consent });
+      const dest = new URL(r.location, location.origin);
+      if (!['http:', 'https:'].includes(dest.protocol)) throw new Error('invalid_redirect');
       invitation = '';
-      location.assign(r.location);
+      location.assign(dest.href);
     } catch {
       error = true;
     } finally {

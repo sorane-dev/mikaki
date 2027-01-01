@@ -226,6 +226,20 @@ impl PublicTokenEndpointInput {
         if self.grant_type != "authorization_code" {
             return Err(TokenEndpointInputError::UnsupportedGrantType);
         }
+        if let Some(ref resource) = self.resource {
+            let parsed = url::Url::parse(resource).ok();
+            if resource.is_empty()
+                || resource.len() > 2048
+                || resource
+                    .bytes()
+                    .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+                || !parsed.is_some_and(|u| {
+                    u.scheme() == "https" && u.host_str().is_some() && u.fragment().is_none()
+                })
+            {
+                return Err(TokenEndpointInputError::InvalidRequest);
+            }
+        }
         let exchange = CodeExchangeInput {
             grant_type: self.grant_type,
             code: self.code,

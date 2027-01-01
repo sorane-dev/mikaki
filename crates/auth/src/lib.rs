@@ -6,6 +6,8 @@ pub mod work;
 use mikaki_webauthn::{self as webauthn, Invalid};
 #[cfg(feature = "webauthn")]
 use serde::Deserialize;
+#[cfg(feature = "webauthn")]
+use subtle::ConstantTimeEq;
 
 #[cfg(feature = "webauthn")]
 #[derive(Deserialize)]
@@ -27,12 +29,12 @@ impl Ceremony {
         max_failures: u32,
         purpose: &str,
     ) -> Result<(), Invalid> {
+        let browser_matches = !self.browser_hash.is_empty()
+            && self.browser_hash.len() == browser_hash.len()
+            && bool::from(self.browser_hash.as_bytes().ct_eq(browser_hash.as_bytes()));
         for (failed, error) in [
             (self.purpose != purpose, Invalid::CeremonyPurpose),
-            (
-                self.browser_hash.is_empty() || self.browser_hash != browser_hash,
-                Invalid::Browser,
-            ),
+            (!browser_matches, Invalid::Browser),
             (self.consumed, Invalid::CeremonyConsumed),
             (now >= self.expires_at, Invalid::CeremonyExpired),
             (self.failures >= max_failures, Invalid::CeremonyAttempts),

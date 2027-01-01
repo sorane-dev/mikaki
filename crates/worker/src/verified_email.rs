@@ -46,6 +46,9 @@ async fn json_mutation<T: serde::de::DeserializeOwned>(
         Ok(body) => body,
         Err(_) => return Ok(Err(error(413, "body_too_large_or_invalid")?)),
     };
+    if mikaki_webauthn::strict_json(&body, 512, 4).is_err() {
+        return Ok(Err(error(400, "invalid_body")?));
+    }
     let Ok(body) = serde_json::from_str::<T>(&body) else {
         return Ok(Err(error(400, "invalid_body")?));
     };

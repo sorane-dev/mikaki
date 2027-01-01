@@ -66,7 +66,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: attested-worker-${{ github.sha }}
@@ -115,7 +115,7 @@ jobs:
         run: node scripts/deploy-production.ts "$PROMOTION_DIR"
       - name: Remove temporary secret file
         if: always()
-        run: rm -f "$RUNNER_TEMP/mikaki-production-secrets.json"
+        run: rm -rf "$RUNNER_TEMP"/mikaki-prod-secrets-* "$RUNNER_TEMP/mikaki-production-secrets.json"
       - name: Retain deployment and recovery evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

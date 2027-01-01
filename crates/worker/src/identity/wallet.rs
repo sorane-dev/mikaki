@@ -17,12 +17,20 @@ pub(super) fn enabled(ctx: &RouteContext<()>) -> bool {
             .var("IDENTITY_WALLET_ENABLED")
             .is_ok_and(|v| v.to_string() == "true")
 }
-pub(super) fn haip(ctx: &RouteContext<()>) -> bool {
-    enabled(ctx)
-        && ctx
+pub(super) fn haip_configured(ctx: &RouteContext<()>) -> bool {
+    ctx.env
+        .var("IDENTITY_HAIP_ENABLED")
+        .is_ok_and(|v| v.to_string() == "true")
+}
+pub(super) fn haip_misconfigured(ctx: &RouteContext<()>) -> bool {
+    haip_configured(ctx)
+        && !ctx
             .env
-            .var("IDENTITY_HAIP_ENABLED")
+            .var("IDENTITY_WALLET_ENABLED")
             .is_ok_and(|v| v.to_string() == "true")
+}
+pub(super) fn haip(ctx: &RouteContext<()>) -> bool {
+    enabled(ctx) && haip_configured(ctx)
 }
 fn attester_policy(
     ctx: &RouteContext<()>,
@@ -318,14 +326,16 @@ pub(super) fn fresh_pool_holder(
     row: &Row,
     holder: &PublicJwk,
 ) -> worker::Result<bool> {
+    let thumbprint = holder.thumbprint().map_err(|_| server_error())?;
+    if haip(ctx) && row.dpop_jkt.as_deref() == Some(thumbprint.as_str()) {
+        return Ok(false);
+    }
     let Some(state) = pool_state(ctx, row)? else {
         return Ok(true);
     };
-    let thumbprint = holder.thumbprint().map_err(|_| server_error())?;
     if (state.budget.mode == mikaki_identity::age_pool::Mode::Sequential
         && state.next(holder).is_err())
         || state.holders.contains(&thumbprint)
-        || row.dpop_jkt.as_deref() == Some(&thumbprint)
     {
         return Ok(false);
     }

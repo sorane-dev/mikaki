@@ -388,17 +388,44 @@ fn sd_jwt_matches_aki_on_a_carried_intermediate_without_matching_a_configured_ro
         Some(json!([{"type":"aki","values":[B64.encode(&parent_aki)]}])),
     )
     .unwrap();
+    // The default sd-ca fixture sets pathLenConstraint=0 and must reject sub-CA chains.
+    assert_eq!(
+        approved
+            .check_credential_authorities(
+                &credential,
+                Some(&trust()),
+                &PublicJwk::from_key(key(4).verifying_key()),
+                NOW,
+                NOW + 300,
+            )
+            .unwrap_err(),
+        "untrusted_credential_chain"
+    );
+    let mut root = root;
+    set_identifier(
+        &mut root,
+        "2.5.29.19",
+        x509_cert::ext::pkix::BasicConstraints {
+            ca: true,
+            path_len_constraint: Some(1),
+        }
+        .to_der()
+        .unwrap(),
+    );
+    let sig: Signature = key(9).sign(&root.tbs_certificate.to_der().unwrap());
+    root.signature = BitString::from_bytes(sig.to_der().as_bytes()).unwrap();
+    let mut delegating = trust();
+    delegating.sd_jwt.trust_anchors = vec![STANDARD.encode(root.to_der().unwrap())];
     approved
         .check_credential_authorities(
             &credential,
-            Some(&trust()),
+            Some(&delegating),
             &PublicJwk::from_key(key(4).verifying_key()),
             NOW,
             NOW + 300,
         )
         .unwrap();
-    let mut altered = trust();
-    let mut root = root;
+    let mut altered = delegating;
     let fake = AuthorityKeyIdentifier {
         key_identifier: Some(OctetString::new([7; 20]).unwrap()),
         ..Default::default()

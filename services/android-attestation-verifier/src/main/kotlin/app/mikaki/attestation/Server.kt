@@ -26,8 +26,13 @@ internal fun server(verifier: Verification, token: String, address: InetSocketAd
       var body = "{\"verified\":false}".toByteArray()
       try {
         val auth = exchange.requestHeaders.getFirst("Authorization").orEmpty()
-        val actual = MessageDigest.getInstance("SHA-256").digest(auth.toByteArray())
-        if (auth.length > 512 || !MessageDigest.isEqual(actual, expected)) {
+        if (
+          auth.length > 512 ||
+            !MessageDigest.isEqual(
+              MessageDigest.getInstance("SHA-256").digest(auth.toByteArray()),
+              expected,
+            )
+        ) {
           code = 401
         } else if (exchange.requestMethod == "GET" && exchange.requestURI.toString() == "/readyz") {
           body = verifier.readiness().toString().toByteArray()
@@ -57,6 +62,8 @@ internal fun server(verifier: Verification, token: String, address: InetSocketAd
       exchange.use {
         it.responseHeaders.set("Content-Type", "application/json")
         it.responseHeaders.set("Cache-Control", "no-store")
+        it.responseHeaders.set("X-Content-Type-Options", "nosniff")
+        if (code != 200) it.responseHeaders.set("Connection", "close")
         it.sendResponseHeaders(code, body.size.toLong())
         it.responseBody.use { stream -> stream.write(body) }
       }

@@ -100,8 +100,8 @@ export async function fetchVerifiedRecordUserInfoRecipient(
   if (
     prior &&
     (recipient.generation < prior.generation ||
-      (recipient.generation === prior.generation &&
-        (recipient.key_id !== prior.key_id || recipient.revision < prior.revision)))
+      recipient.revision < prior.revision ||
+      (recipient.generation === prior.generation && recipient.key_id !== prior.key_id))
   ) {
     throw new Error('UserInfo recipient continuity failure');
   }

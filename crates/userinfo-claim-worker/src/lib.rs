@@ -381,6 +381,12 @@ async fn validate_record_envelope(
     if !value.source.valid() || !value.authority.valid() {
         return Ok(false);
     }
+    let Ok(issuer) = env.var("MIKAKI_ISSUER").map(|v| v.to_string()) else {
+        return Ok(false);
+    };
+    if !issuer.starts_with("https://") || issuer.ends_with('/') || value.source.origin != issuer {
+        return Ok(false);
+    }
     let (Ok(frame), Ok(ciphertext)) = (
         URL_SAFE_NO_PAD.decode(&value.frame),
         URL_SAFE_NO_PAD.decode(&value.ciphertext),

@@ -362,7 +362,14 @@
         </section>
         <section class="product-card" aria-label={ja ? 'アカウント設定' : 'Account settings'}>
           <h2>{ja ? 'アカウント設定' : 'Account settings'}</h2>
-          <OwnerEmail {locale} />
+          <OwnerEmail
+            {locale}
+            {owner}
+            onbusy={(value) => {
+              passkeysBusy = value;
+              busy = value;
+            }}
+          />
           <OwnerPasskeys
             {owner}
             disabled={busy || sharingUnconfirmed || dirty || (context.hasDrafts?.() ?? false)}

@@ -185,10 +185,16 @@ async fn send(env: &worker::Env, row: &Mail) -> worker::Result<String> {
         .ok_or_else(unavailable)
 }
 pub(crate) async fn run_due(env: &worker::Env) -> worker::Result<()> {
+    let db = env.d1("DB")?;
+    // Always prune waitlist rate-limit windows and stale entries even when mail delivery is disabled.
+    db.batch(vec![
+        db.prepare("DELETE FROM enrollment_request_window WHERE window_start<unixepoch()-7200"),
+        db.prepare("UPDATE enrollment_mail SET state='cancelled',lease_token=NULL,lease_until=0 WHERE expires_at<=unixepoch() AND state IN ('pending','failed','sending')"),
+        db.prepare("DELETE FROM enrollment_waitlist WHERE id IN (SELECT w.id FROM enrollment_waitlist w LEFT JOIN enrollment_invite i ON i.invite_hash=w.invite_hash WHERE w.verified_at IS NULL AND w.invite_hash IS NULL AND CASE WHEN w.confirmation_expires_at=0 THEN w.created_at ELSE w.confirmation_sent_at END<unixepoch()-2592000 OR i.consumed_at<unixepoch()-2592000 LIMIT 100)"),
+    ]).await?;
     if !ready(env) {
         return Ok(());
     }
-    let db = env.d1("DB")?;
     // Obsolete jobs must not occupy the bounded retry scan ahead of current mail.
     db.prepare("UPDATE enrollment_mail SET state='cancelled',lease_token=NULL,lease_until=0 WHERE state IN ('pending','failed','sending') AND (kind='confirmation' OR expires_at<=unixepoch() OR NOT EXISTS(SELECT 1 FROM enrollment_waitlist w WHERE w.id=waitlist_id AND (kind='confirmation' AND w.verified_at IS NULL AND w.confirmation_hash=token_hash OR kind='invitation' AND w.invite_hash=token_hash AND EXISTS(SELECT 1 FROM enrollment_invite i WHERE i.invite_hash=token_hash AND i.consumed_at IS NULL AND i.revoked=0 AND i.expires_at>unixepoch()))))")
         .run().await?;
@@ -204,10 +210,5 @@ pub(crate) async fn run_due(env: &worker::Env) -> worker::Result<()> {
     for row in rows {
         deliver(env, &row.id).await?;
     }
-    db.batch(vec![
-        db.prepare("DELETE FROM enrollment_request_window WHERE window_start<unixepoch()-7200"),
-        db.prepare("UPDATE enrollment_mail SET state='cancelled',lease_token=NULL,lease_until=0 WHERE expires_at<=unixepoch() AND state IN ('pending','failed','sending')"),
-        db.prepare("DELETE FROM enrollment_waitlist WHERE id IN (SELECT w.id FROM enrollment_waitlist w LEFT JOIN enrollment_invite i ON i.invite_hash=w.invite_hash WHERE w.verified_at IS NULL AND w.invite_hash IS NULL AND CASE WHEN w.confirmation_expires_at=0 THEN w.created_at ELSE w.confirmation_sent_at END<unixepoch()-2592000 OR i.consumed_at<unixepoch()-2592000 LIMIT 100)"),
-    ]).await?;
     Ok(())
 }

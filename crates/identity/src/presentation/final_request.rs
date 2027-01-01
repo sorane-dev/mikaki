@@ -114,6 +114,7 @@ pub(super) fn times(
     let exp = timestamp("exp")?;
     let nbf = timestamp("nbf")?;
     if iat.is_some_and(|at| at > now.saturating_add(30))
+        || (exp.is_none() && iat.is_some_and(|at| now.saturating_sub(at) > 300))
         || exp.is_some_and(|at| at <= now)
         || nbf.is_some_and(|at| at > now)
         || iat.zip(exp).is_some_and(|(a, b)| b <= a)

@@ -156,7 +156,8 @@ jobs:
           for lang in ja en; do
             jar="$RUNNER_TEMP/enrollment-$lang.cookies"
             touch "$jar"
-            curl -fsS -L --connect-timeout 10 --max-time 30 --retry 2 --retry-all-errors \
+            curl -fsS -L --max-redirs 2 --proto '=https' --proto-redir '=https' \
+              --connect-timeout 10 --max-time 30 --retry 2 --retry-all-errors \
               -c "$jar" -b "$jar" "https://auth.mikaki.org/enroll?lang=$lang" -o "enrollment-$lang.html"
           done
           node --input-type=module - <<'JS'

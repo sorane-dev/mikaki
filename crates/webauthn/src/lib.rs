@@ -112,9 +112,15 @@ struct ClientData {
     origin: String,
     #[serde(default)]
     cross_origin: bool,
+    #[serde(default, deserialize_with = "top_origin")]
     top_origin: Option<String>,
     #[serde(default, deserialize_with = "token_binding")]
     token_binding: Option<TokenBinding>,
+}
+fn top_origin<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 fn token_binding<'de, D: serde::Deserializer<'de>>(
     d: D,

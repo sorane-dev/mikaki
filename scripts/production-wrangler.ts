@@ -2,6 +2,40 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
+const WRANGLER_ENV_ALLOWLIST = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LANG',
+  'LC_ALL',
+  'TMPDIR',
+  'TEMP',
+  'TMP',
+  'RUNNER_TEMP',
+  'XDG_CONFIG_HOME',
+  'XDG_CACHE_HOME',
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_ACCOUNT_ID',
+  'WRANGLER_SEND_METRICS',
+  'WRANGLER_LOG_PATH',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+] as const;
+
+/** Isolate Wrangler subprocesses from unrelated private keys in the parent environment. */
+export function wranglerEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const filtered: NodeJS.ProcessEnv = { WRANGLER_SEND_METRICS: 'false' };
+  for (const key of WRANGLER_ENV_ALLOWLIST) {
+    const value = source[key];
+    if (value !== undefined) filtered[key] = value;
+  }
+  return filtered;
+}
+
 export function retryableWrangler(args: string[], error: unknown): boolean {
   const read =
     (args[0] === 'versions' && args[1] === 'view') ||

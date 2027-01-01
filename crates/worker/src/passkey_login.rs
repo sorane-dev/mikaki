@@ -268,9 +268,10 @@ pub(super) async fn get(
     worker::Response::builder()
         .with_header("Cache-Control", "no-store")?
         .with_header("Referrer-Policy", "no-referrer")?
+        .with_header("X-Content-Type-Options", "nosniff")?
         .with_header(
             "Content-Security-Policy",
-            "default-src 'none'; img-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; img-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )?
         .from_html(html)
 }
@@ -502,6 +503,12 @@ pub(super) async fn finish(
         .first::<PasskeyCredentialRow>(None)
         .await?;
     let Some(credential) = credential else {
+        // Count unknown/inactive credential attempts toward the ceremony failure cap
+        // so probing candidate credential IDs cannot distinguish existence via 400 vs 401.
+        db.prepare(format!("UPDATE {login_table} SET failures=failures+1 WHERE tx_id=?1 AND browser_hash=?2 AND consumed=0 AND failures<5"))
+            .bind(&[JsValue::from_str(&input.tx), JsValue::from_str(&browser_hash)])?
+            .run()
+            .await?;
         return Ok(worker::Response::builder().with_status(401).empty());
     };
     let rp_id = url::Url::parse(&issuer)

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import {
   docsReleaseSourcePaths,
+  extractDocsReleaseArchive,
   recordDocsReleaseManifest,
   verifyDocsRelease,
+  verifyDocsReleaseArchive,
 } from './prepare-docs-release.ts';
 
 test('Docs release manifest binds source, worker bundle, migrations and every public asset', async () => {
@@ -62,4 +66,119 @@ test('production Docs Wrangler config is strict JSON with release worker and bin
     ['AUTH_LIMITER'],
   );
   assert.deepEqual(config.secrets.required, ['RP_PRIVATE_JWK']);
+});
+
+function ustarHeader(name: string, size: number, typeflag = 48): Buffer {
+  const header = Buffer.alloc(512, 0);
+  header.write(name, 0, 100, 'utf8');
+  header.write('0000644\0', 100, 8, 'ascii');
+  header.write('0000000\0', 108, 8, 'ascii');
+  header.write('0000000\0', 116, 8, 'ascii');
+  header.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+  header.write('00000000000\0', 136, 12, 'ascii');
+  header.fill(0x20, 148, 156);
+  header[156] = typeflag;
+  header.write('ustar\0', 257, 6, 'ascii');
+  header.write('00', 263, 2, 'ascii');
+  const sum = header.reduce((acc, byte) => acc + byte, 0);
+  header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+  return header;
+}
+
+function buildUstarArchive(entries: { path: string; body?: Buffer; typeflag?: number }[]): Buffer {
+  const chunks: Buffer[] = [];
+  for (const entry of entries) {
+    const body = entry.body ?? Buffer.alloc(0);
+    chunks.push(ustarHeader(entry.path, body.length, entry.typeflag ?? 48));
+    if (body.length > 0) {
+      chunks.push(body);
+      const rem = body.length % 512;
+      if (rem !== 0) chunks.push(Buffer.alloc(512 - rem, 0));
+    }
+  }
+  chunks.push(Buffer.alloc(1024, 0));
+  return gzipSync(Buffer.concat(chunks));
+}
+
+test('Docs archive verifier and extractor accept valid USTAR archives and reject traversal, symlinks, and out-of-scope files', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mikaki-docs-archive-test-'));
+  const source = { commit: 'b'.repeat(40), clean: true };
+  try {
+    const members = [
+      ...docsReleaseSourcePaths,
+      'artifacts/docs-promotion/bundle/worker.js',
+      'apps/mikaki-docs/dist/index.html',
+      'apps/mikaki-docs/dist/en/index.html',
+    ];
+    for (const [index, path] of members.entries()) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), `fixture-${index}`);
+    }
+    await recordDocsReleaseManifest(root, source);
+
+    const archive = join(root, 'valid.tar.gz');
+    execFileSync(
+      'tar',
+      [
+        '--format=ustar',
+        '-C',
+        root,
+        '-czf',
+        archive,
+        'artifacts/docs-promotion',
+        'apps/mikaki-docs/dist',
+      ],
+      { env: { ...process.env, COPYFILE_DISABLE: '1' }, stdio: 'pipe' },
+    );
+    await verifyDocsReleaseArchive(root, archive, source);
+
+    await rm(join(root, 'artifacts/docs-promotion'), { recursive: true, force: true });
+    await rm(join(root, 'apps/mikaki-docs/dist'), { recursive: true, force: true });
+    await extractDocsReleaseArchive(root, archive, source);
+    await verifyDocsRelease(root, source);
+
+    const manifestBytes = await readFile(join(root, 'artifacts/docs-promotion/manifest.json'));
+    const bundleBytes = await readFile(join(root, 'artifacts/docs-promotion/bundle/worker.js'));
+    const indexBytes = await readFile(join(root, 'apps/mikaki-docs/dist/index.html'));
+    const enIndexBytes = await readFile(join(root, 'apps/mikaki-docs/dist/en/index.html'));
+    const baseEntries = [
+      { path: 'artifacts/docs-promotion/manifest.json', body: manifestBytes },
+      { path: 'artifacts/docs-promotion/bundle/worker.js', body: bundleBytes },
+      { path: 'apps/mikaki-docs/dist/index.html', body: indexBytes },
+      { path: 'apps/mikaki-docs/dist/en/index.html', body: enIndexBytes },
+    ];
+
+    for (const [label, extra] of [
+      ['out-of-scope file', { path: 'node_modules/.bin/wrangler', body: Buffer.from('#!/bin/sh') }],
+      ['path traversal', { path: '../escape.txt', body: Buffer.from('escape') }],
+      ['symlink member', { path: 'apps/mikaki-docs/dist/link', typeflag: 50 }],
+      ['extra unattested asset', { path: 'apps/mikaki-docs/dist/extra.html', body: Buffer.from('x') }],
+    ] as const) {
+      const bad = join(root, `bad-${label.replace(/\s+/g, '-')}.tar.gz`);
+      await writeFile(bad, buildUstarArchive([...baseEntries, extra]));
+      await assert.rejects(
+        verifyDocsReleaseArchive(root, bad, source),
+        `Expected archive rejection for ${label}`,
+      );
+      await assert.rejects(
+        extractDocsReleaseArchive(root, bad, source),
+        `Expected extraction rejection for ${label}`,
+      );
+    }
+
+    // Refuse extraction when destination directory is redirected by a symlink.
+    const redirectedRoot = await mkdtemp(join(tmpdir(), 'mikaki-docs-symlink-root-'));
+    try {
+      for (const path of docsReleaseSourcePaths) {
+        await mkdir(dirname(join(redirectedRoot, path)), { recursive: true });
+        await writeFile(join(redirectedRoot, path), await readFile(join(root, path)));
+      }
+      await symlink(tmpdir(), join(redirectedRoot, 'artifacts'));
+      await assert.rejects(extractDocsReleaseArchive(redirectedRoot, archive, source), /Symlink/);
+    } finally {
+      await rm(redirectedRoot, { recursive: true, force: true });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

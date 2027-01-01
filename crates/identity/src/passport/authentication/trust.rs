@@ -375,7 +375,8 @@ fn revocation(
             }
         }
         revoked |= &entry.serial_number == cert.tbs_certificate().serial_number()
-            || &entry.serial_number == root.tbs_certificate().serial_number();
+            || &entry.serial_number == root.tbs_certificate().serial_number()
+            || &entry.serial_number == signer.tbs_certificate().serial_number();
     }
     Ok((
         if revoked { "revoked" } else { "good" },

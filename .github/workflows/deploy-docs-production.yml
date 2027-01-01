@@ -44,7 +44,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: attested-worker-${{ github.sha }}
@@ -69,10 +69,7 @@ jobs:
           gh attestation verify artifacts/mikaki-docs-rp.tar.gz -R "$GITHUB_REPOSITORY" \
             --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
             --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --deny-self-hosted-runners
-          tar -tzf artifacts/mikaki-docs-rp.tar.gz | grep -Fx 'artifacts/docs-promotion/bundle/worker.js'
-          tar -tzf artifacts/mikaki-docs-rp.tar.gz | grep -Fx 'artifacts/docs-promotion/manifest.json'
-          tar -tzf artifacts/mikaki-docs-rp.tar.gz | grep -Fx 'apps/mikaki-docs/dist/index.html'
-          tar -xzf artifacts/mikaki-docs-rp.tar.gz -C .
+          node scripts/prepare-docs-release.ts extract-archive artifacts/mikaki-docs-rp.tar.gz
       - name: Verify the prepared bundle against the checked out source and assets
         env:
           GITHUB_SHA: ${{ github.sha }}

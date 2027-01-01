@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { lstat, readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validatePublicRecord } from './recipient-key-admin.ts';
@@ -66,57 +67,86 @@ async function main() {
   if (!isAbsolute(args['--seed'])) {
     throw new Error('seed path must be absolute');
   }
-  const seedInfo = await lstat(seedPath);
   const ownerUid = process.getuid?.();
-  if (
-    !seedInfo.isFile() ||
-    seedInfo.isSymbolicLink() ||
-    seedInfo.nlink !== 1 ||
-    (seedInfo.mode & 0o777) !== 0o600 ||
-    ownerUid === undefined ||
-    seedInfo.uid !== ownerUid ||
-    !outsideRepository(await realpath(seedPath))
-  ) {
-    throw new Error('seed must be an owner-only regular file outside the repository');
-  }
-  const record = JSON.parse(await readFile(publicPath, 'utf8'));
-  validatePublicRecord(record);
-  const config = JSON.parse(await readFile(configPath, 'utf8'));
-  if (
-    config.name !== 'mikaki-auth-claims' ||
-    config.workers_dev !== false ||
-    config.preview_urls !== false ||
-    config.secrets_store_secrets?.some(
-      (binding: { binding: string }) => binding.binding === record.secret_ref,
-    )
-  ) {
-    throw new Error('claim Worker config is incompatible or binding already exists');
-  }
-  await run('cargo', [
-    'run',
-    '--locked',
-    '--quiet',
-    '--manifest-path',
-    'design/probes/pqc/Cargo.toml',
-    '--bin',
-    'recipient_key',
-    '--',
-    'verify',
-    seedPath,
-    publicPath,
-  ]);
-  console.log(
-    JSON.stringify({
-      key_id: record.key_id,
-      generation: record.generation,
-      binding: record.secret_ref,
-      config: configPath,
-      apply: args['--apply'],
-    }),
-  );
-  if (args['--apply'] !== 'yes') return;
-  const seed = await readFile(seedPath);
+  let seed = Buffer.alloc(0);
   try {
+    const handle = await open(
+      seedPath,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    let seedInfo;
+    try {
+      seedInfo = await handle.stat();
+      if (
+        !seedInfo.isFile() ||
+        seedInfo.nlink !== 1 ||
+        (seedInfo.mode & 0o777) !== 0o600 ||
+        seedInfo.size > 1024 ||
+        ownerUid === undefined ||
+        seedInfo.uid !== ownerUid ||
+        !outsideRepository(await realpath(seedPath))
+      ) {
+        throw new Error('seed must be an owner-only regular file outside the repository');
+      }
+      const buffer = Buffer.alloc(seedInfo.size + 1);
+      let length = 0;
+      while (length < buffer.length) {
+        const chunk = await handle.read(buffer, length, buffer.length - length, null);
+        if (!chunk.bytesRead) break;
+        length += chunk.bytesRead;
+      }
+      if (length !== seedInfo.size) {
+        buffer.fill(0);
+        throw new Error('seed file changed while reading');
+      }
+      seed = buffer.subarray(0, length);
+    } finally {
+      await handle.close();
+    }
+    const record = JSON.parse(await readFile(publicPath, 'utf8'));
+    validatePublicRecord(record);
+    const config = JSON.parse(await readFile(configPath, 'utf8'));
+    if (
+      config.name !== 'mikaki-auth-claims' ||
+      config.workers_dev !== false ||
+      config.preview_urls !== false ||
+      config.secrets_store_secrets?.some(
+        (binding: { binding: string }) => binding.binding === record.secret_ref,
+      )
+    ) {
+      throw new Error('claim Worker config is incompatible or binding already exists');
+    }
+    const beforeVerify = await lstat(seedPath);
+    if (beforeVerify.dev !== seedInfo.dev || beforeVerify.ino !== seedInfo.ino) {
+      throw new Error('seed file changed before verification');
+    }
+    await run('cargo', [
+      'run',
+      '--locked',
+      '--quiet',
+      '--manifest-path',
+      'design/probes/pqc/Cargo.toml',
+      '--bin',
+      'recipient_key',
+      '--',
+      'verify',
+      seedPath,
+      publicPath,
+    ]);
+    const afterVerify = await lstat(seedPath);
+    if (afterVerify.dev !== seedInfo.dev || afterVerify.ino !== seedInfo.ino) {
+      throw new Error('seed file changed during verification');
+    }
+    console.log(
+      JSON.stringify({
+        key_id: record.key_id,
+        generation: record.generation,
+        binding: record.secret_ref,
+        config: configPath,
+        apply: args['--apply'],
+      }),
+    );
+    if (args['--apply'] !== 'yes') return;
     if (!/^[A-Za-z0-9_-]{86}\n$/.test(seed.toString('ascii'))) {
       throw new Error('invalid seed file encoding');
     }
@@ -138,19 +168,19 @@ async function main() {
       ],
       seed,
     );
+    config.secrets_store_secrets = [
+      ...(config.secrets_store_secrets ?? []),
+      { binding: record.secret_ref, store_id: args['--store-id'], secret_name: record.secret_ref },
+    ];
+    const temporary = join(dirname(configPath), `.recipient-binding-${process.pid}.tmp`);
+    await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx' });
+    await rename(temporary, configPath);
+    console.log(
+      'Secret created and claim Worker config updated. Deploy the claim Worker, then stage and activate the public key.',
+    );
   } finally {
     seed.fill(0);
   }
-  config.secrets_store_secrets = [
-    ...(config.secrets_store_secrets ?? []),
-    { binding: record.secret_ref, store_id: args['--store-id'], secret_name: record.secret_ref },
-  ];
-  const temporary = join(dirname(configPath), `.recipient-binding-${process.pid}.tmp`);
-  await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx' });
-  await rename(temporary, configPath);
-  console.log(
-    'Secret created and claim Worker config updated. Deploy the claim Worker, then stage and activate the public key.',
-  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

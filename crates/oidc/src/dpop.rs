@@ -6,6 +6,7 @@ use crate::es256::Es256Verification;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 pub enum DpopTarget<'a> {
     Token,
@@ -194,12 +195,17 @@ fn prepare_dpop_proof(
         access_token,
         thumbprint: expected,
     } = target
-        && (thumbprint != expected
-            || !access_token.is_ascii()
-            || claims.ath.as_deref()
-                != Some(B64.encode(Sha256::digest(access_token.as_bytes())).as_str()))
     {
-        return Err(InvalidDpopProof);
+        let expected_ath = B64.encode(Sha256::digest(access_token.as_bytes()));
+        let thumbprint_ok = thumbprint.len() == expected.len()
+            && bool::from(thumbprint.as_bytes().ct_eq(expected.as_bytes()));
+        let ath_ok = claims.ath.as_deref().is_some_and(|ath| {
+            ath.len() == expected_ath.len()
+                && bool::from(ath.as_bytes().ct_eq(expected_ath.as_bytes()))
+        });
+        if !thumbprint_ok || access_token.is_empty() || !access_token.is_ascii() || !ath_ok {
+            return Err(InvalidDpopProof);
+        }
     }
     let signature = Es256Verification::new(&sec1, &decode(s)?, format!("{h}.{c}").as_bytes())
         .map_err(|_| InvalidDpopProof)?;

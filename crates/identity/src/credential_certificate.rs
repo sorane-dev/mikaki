@@ -336,6 +336,7 @@ pub fn verify(
         .collect::<Result<Vec<_>, _>>()?;
     let mut seen = HashSet::new();
     let mut deadline = u64::MAX;
+    let mut root_meta = Vec::with_capacity(roots.len());
     let leaf = parse(&chain[0], false, purpose, now)?;
     deadline = deadline.min(pinned_leaf(&chain[0], expected, purpose, now)?);
     for (i, b) in chain.iter().chain(roots.iter()).enumerate() {
@@ -343,6 +344,13 @@ pub fn verify(
             return Err(ERR);
         }
         let c = parse(b, i != 0, purpose, now)?;
+        if i >= chain.len() {
+            let bc = BasicConstraints::from_der(ext(&c, "2.5.29.19")?.extn_value.as_bytes())
+                .map_err(|_| ERR)?;
+            let ku =
+                KeyUsage::from_der(ext(&c, "2.5.29.15")?.extn_value.as_bytes()).map_err(|_| ERR)?;
+            root_meta.push((bc.path_len_constraint, ku.crl_sign()));
+        }
         deadline = deadline.min(
             c.tbs_certificate()
                 .validity()
@@ -404,6 +412,13 @@ pub fn verify(
             if leaf.tbs_certificate().issuer() == t.subject()
                 && aki == ski.0
                 && state(&root).is_none_or(|s| state(&leaf) == Some(s))
+                && public(&root)?
+                    .verify(
+                        &leaf.tbs_certificate().to_der().map_err(|_| ERR)?,
+                        &Signature::from_der(leaf.signature().as_bytes().ok_or(ERR)?)
+                            .map_err(|_| ERR)?,
+                    )
+                    .is_ok()
             {
                 matched = true;
             }
@@ -465,15 +480,33 @@ pub fn verify(
     } else {
         SD_EKU.as_bytes()
     });
-    cert.verify_for_usage(
-        &[&P256Sha256],
-        &anchors,
-        &intermediates,
-        UnixTime::since_unix_epoch(Duration::from_secs(now)),
-        usage,
-        revocation,
-        None,
-    )
-    .map_err(|_| "untrusted_credential_chain")?;
+    let verified = cert
+        .verify_for_usage(
+            &[&P256Sha256],
+            &anchors,
+            &intermediates,
+            UnixTime::since_unix_epoch(Duration::from_secs(now)),
+            usage,
+            revocation,
+            None,
+        )
+        .map_err(|_| "untrusted_credential_chain")?;
+    let sub_cas = verified.intermediate_certificates().count();
+    let &(path_len_constraint, crl_sign) = anchors
+        .iter()
+        .zip(root_meta.iter())
+        .find(|(anchor, _)| {
+            anchor.subject.as_ref() == verified.anchor().subject.as_ref()
+                && anchor.subject_public_key_info.as_ref()
+                    == verified.anchor().subject_public_key_info.as_ref()
+        })
+        .ok_or("untrusted_credential_chain")?
+        .1;
+    if path_len_constraint.is_some_and(|max| sub_cas > usize::from(max)) {
+        return Err("untrusted_credential_chain");
+    }
+    if trust.revocation.is_some() && !crl_sign {
+        return Err("invalid_crl_policy");
+    }
     Ok((chain, deadline))
 }

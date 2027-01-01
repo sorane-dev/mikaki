@@ -234,3 +234,29 @@ fn nonce_is_bounded_and_available_only_from_verified_claims() {
         assert!(verify(&sign(&header(), &c, &key()), 1000).is_err());
     }
 }
+
+#[test]
+fn resource_dpop_rejects_empty_access_token() {
+    let mut c = claims();
+    c["htm"] = json!("GET");
+    c["htu"] = json!("https://issuer.example/userinfo");
+    c["ath"] = json!(B64.encode(Sha256::digest(b"")));
+    let compact = sign(&header(), &c, &key());
+    let thumbprint = verify(&sign(&header(), &claims(), &key()), 1000)
+        .unwrap()
+        .thumbprint()
+        .to_owned();
+    assert!(
+        verify_dpop_proof(
+            &compact,
+            "GET",
+            "https://issuer.example/userinfo",
+            DpopTarget::Resource {
+                access_token: "",
+                thumbprint: &thumbprint,
+            },
+            1000
+        )
+        .is_err()
+    );
+}

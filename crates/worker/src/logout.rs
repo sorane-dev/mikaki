@@ -105,18 +105,21 @@ pub(super) async fn get(
              JOIN sso_context sx ON sx.sso_id=cs.sso_id \
              JOIN client_post_logout_redirect_uri r ON r.client_id=v.client_id \
              WHERE ti.id_token_hash=?1 AND sx.secret_hash=?2 \
-               AND r.redirect_uri=?3 AND r.active=1"
+               AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=cs.sso_id AND ds.cookie_expires_at<=?3) \
+               AND r.redirect_uri=?4 AND r.active=1"
         } else {
             "SELECT cs.sso_id FROM token_issue ti \
              JOIN authorization_code ac ON ac.code_hash=ti.code_hash \
              JOIN valid_client_session v ON v.client_id=ac.client_id AND v.sid=ac.sid \
              JOIN client_session cs ON cs.client_id=v.client_id AND cs.sid=v.sid \
              JOIN sso_context sx ON sx.sso_id=cs.sso_id \
-             WHERE ti.id_token_hash=?1 AND sx.secret_hash=?2"
+             WHERE ti.id_token_hash=?1 AND sx.secret_hash=?2 \
+               AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=cs.sso_id AND ds.cookie_expires_at<=?3)"
         };
         let mut bindings = vec![
             JsValue::from_str(&hint_hash),
             JsValue::from_str(&cookie_hash),
+            JsValue::from_f64(now as f64),
         ];
         if let Some(redirect) = redirect {
             bindings.push(JsValue::from_str(redirect));
@@ -131,7 +134,11 @@ pub(super) async fn get(
             .prepare(
                 "SELECT ss.sso_id FROM sso_context sx \
                  JOIN sso_session ss ON ss.sso_id=sx.sso_id \
-                 WHERE sx.secret_hash=?1 AND ss.revoked=0 AND ss.expires_at>?2",
+                 JOIN account_security a ON a.account_id=ss.account_id \
+                 JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id \
+                 WHERE sx.secret_hash=?1 AND ss.revoked=0 AND ss.expires_at>?2 \
+                   AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=?2) \
+                   AND a.active=1 AND a.epoch=ss.epoch AND c.active=1",
             )
             .bind(&[
                 JsValue::from_str(&cookie_hash),
@@ -145,20 +152,28 @@ pub(super) async fn get(
     };
     let mut random = WorkersCryptoRandom;
     let csrf = passkey_login::random_secret(&mut random)?;
-    db.prepare(
-        "INSERT INTO logout_transaction(csrf_hash,sso_id,cookie_hash,redirect_uri,state,expires_at) \
-         VALUES(?1,?2,?3,?4,?5,?6)",
-    )
-    .bind(&[
-        JsValue::from_str(&passkey_login::hash(&csrf)),
-        JsValue::from_str(&matched.sso_id),
-        JsValue::from_str(&cookie_hash),
-        JsValue::from_str(redirect.unwrap_or_default()),
-        JsValue::from_str(state.unwrap_or_default()),
-        JsValue::from_f64((now + CONFIRM_TTL_SECONDS) as f64),
-    ])?
-    .run()
-    .await?;
+    let inserted = db
+        .prepare(
+            "INSERT INTO logout_transaction(csrf_hash,sso_id,cookie_hash,redirect_uri,state,expires_at) \
+             SELECT ?1,?2,?3,?4,?5,?6 \
+             WHERE (SELECT count(*) FROM logout_transaction WHERE expires_at>?7)<10000 \
+               AND (SELECT count(*) FROM logout_transaction WHERE sso_id=?2 AND expires_at>?7)<16 \
+             RETURNING csrf_hash",
+        )
+        .bind(&[
+            JsValue::from_str(&passkey_login::hash(&csrf)),
+            JsValue::from_str(&matched.sso_id),
+            JsValue::from_str(&cookie_hash),
+            JsValue::from_str(redirect.unwrap_or_default()),
+            JsValue::from_str(state.unwrap_or_default()),
+            JsValue::from_f64((now + CONFIRM_TTL_SECONDS) as f64),
+            JsValue::from_f64(now as f64),
+        ])?
+        .first::<serde_json::Value>(None)
+        .await?;
+    if inserted.is_none() {
+        return auth_resources::limited();
+    }
     let strings = i18n::catalog(i18n::select(
         &request,
         params.get("ui_locales").map(String::as_str),
@@ -351,8 +366,13 @@ async fn confirm(
                 .bind(&values[..4])?,
             db.prepare(
                 "INSERT INTO sso_logout_event(event_id,sso_id,created_at,deadline) \
-                 SELECT ?4,sso_id,?5,?6 FROM sso_session \
-                 WHERE sso_id=?3 AND revoked=0 AND expires_at>?5",
+                 SELECT ?4,ss.sso_id,?5,?6 FROM sso_session ss \
+                 JOIN sso_context sx ON sx.sso_id=ss.sso_id \
+                 JOIN account_security a ON a.account_id=ss.account_id \
+                 JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id \
+                 WHERE ss.sso_id=?3 AND sx.secret_hash=?2 AND ss.revoked=0 AND ss.expires_at>?5 \
+                   AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=?5) \
+                   AND a.active=1 AND a.epoch=ss.epoch AND c.active=1",
             )
             .bind(&values)?,
             guard()?,

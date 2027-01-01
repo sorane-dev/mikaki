@@ -2841,6 +2841,14 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
             continue;
           }
           let rsNonce: string | undefined;
+          const seqRecipient = await generateKeyPair('ECDH-ES', { extractable: true });
+          const seqJwk = {
+            ...(await exportJWK(seqRecipient.publicKey)),
+            kid: 'haip-seq-response',
+            alg: 'ECDH-ES',
+            use: 'enc',
+          };
+          const seqRequestJwk = metadata.credential_request_encryption.jwks.keys[0];
           let previous:
             | {
                 proof: string;
@@ -2872,13 +2880,33 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
                 key_attestation: attestation,
               })
               .sign(holderKeys.privateKey);
-            const issue = async (proofValue = proof, target = poolWorker) =>
-              post(
-                '/identity/issuer/credential',
-                { credential_configuration_id: configuration, proofs: { jwt: [proofValue] } },
-                { Authorization: `DPoP ${access}`, DPoP: await dp('credential', rsNonce, access) },
-                target,
-              );
+            const issue = async (proofValue = proof, target = poolWorker) => {
+              const wire = await new CompactEncrypt(
+                Buffer.from(
+                  JSON.stringify({
+                    credential_configuration_id: configuration,
+                    proofs: { jwt: [proofValue] },
+                    credential_response_encryption: { jwk: seqJwk, enc: 'A256GCM' },
+                  }),
+                ),
+              )
+                .setProtectedHeader({
+                  alg: 'ECDH-ES',
+                  enc: 'A256GCM',
+                  kid: seqRequestJwk.kid,
+                  cty: 'json',
+                })
+                .encrypt(await importJWK(seqRequestJwk, 'ECDH-ES'));
+              return target.fetch(`${issuer}/credential`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/jwt',
+                  Authorization: `DPoP ${access}`,
+                  DPoP: await dp('credential', rsNonce, access),
+                },
+                body: wire,
+              });
+            };
             if (slot === 0) {
               assert.equal(
                 (await issue(proof, haip)).status,
@@ -2893,6 +2921,18 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
               const challenge = await issue();
               assert.equal(challenge.status, 401);
               rsNonce = challenge.headers.get('dpop-nonce')!;
+              // Plaintext credential requests must be rejected whenever HAIP advertises encryption_required.
+              const plaintextAttempt = await post(
+                '/identity/issuer/credential',
+                { credential_configuration_id: configuration, proofs: { jwt: [proof] } },
+                { Authorization: `DPoP ${access}`, DPoP: await dp('credential', rsNonce, access) },
+                poolWorker,
+              );
+              assert.equal(plaintextAttempt.status, 400);
+              assert.equal(
+                ((await plaintextAttempt.json()) as { error: string }).error,
+                'invalid_encryption_parameters',
+              );
               if (batchEnabled) {
                 assert.equal(
                   (
@@ -3038,8 +3078,16 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
               issued,
               `${mode}/${configuration}/${size}/${slot}`,
             );
-            const receipt = ((await issued.find((r) => r.status === 200)!.json()) as any)
-              .credentials;
+            const receipt = JSON.parse(
+              Buffer.from(
+                (
+                  await compactDecrypt(
+                    await issued.find((r) => r.status === 200)!.text(),
+                    seqRecipient.privateKey,
+                  )
+                ).plaintext,
+              ).toString(),
+            ).credentials;
             assert.equal(receipt.length, 1);
             if (configuration === 'linked_document') {
               const credential = receipt[0].credential;

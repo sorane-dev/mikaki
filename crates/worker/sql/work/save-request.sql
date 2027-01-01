@@ -8,7 +8,8 @@ WHERE json_extract(?1,'$.data.input.deadline')>unixepoch() AND json_extract(?1,'
   JOIN credential c ON c.credential_id=ss.credential_id AND c.account_id=ss.account_id AND c.active=1
   JOIN account_security a ON a.account_id=ss.account_id AND a.active=1 AND a.epoch=ss.epoch
   WHERE sx.secret_hash=?3 AND ss.account_id=json_extract(?1,'$.data.owner') AND ss.epoch=json_extract(?1,'$.data.owner_epoch')
-   AND ss.revoked=0 AND ss.expires_at>unixepoch())
+   AND ss.revoked=0 AND ss.expires_at>unixepoch()
+   AND NOT EXISTS(SELECT 1 FROM dbsc_session ds WHERE ds.sso_id=ss.sso_id AND ds.cookie_expires_at<=unixepoch()))
  AND (NOT EXISTS(SELECT 1 FROM work_request_head WHERE owner_id=json_extract(?1,'$.data.owner') AND request_id=json_extract(?1,'$.data.input.request_id'))
   AND json_extract(?1,'$.data.input.revision')=1
   OR EXISTS(SELECT 1 FROM work_request_head WHERE owner_id=json_extract(?1,'$.data.owner') AND request_id=json_extract(?1,'$.data.input.request_id')

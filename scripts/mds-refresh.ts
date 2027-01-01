@@ -15,7 +15,8 @@ if (!['refresh', 'status', 'watch'].includes(command) || !configuration || !data
   );
 const config: Config = JSON.parse(readFileSync(configuration, 'utf8'));
 const path = resolve(database);
-mkdirSync(dirname(path), { recursive: true });
+process.umask(0o077);
+mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 const store = new MdsStore(path, config, {
   verify: (input: Input) => JSON.parse(wasm.verify_mds(JSON.stringify(input))),
   crlUrls: (jwt, profile) => JSON.parse(wasm.mds_crl_urls_with_profile(jwt, profile)),
