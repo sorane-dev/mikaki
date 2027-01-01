@@ -2588,19 +2588,6 @@ pub async fn scheduled(
     if logout_delivery::run_due(&env).await.is_err() {
         worker::console_error!("{{\"event\":\"logout_delivery_failure\"}}");
     }
-    if env
-        .var("WORK_SCHEMA_ENABLED")
-        .is_ok_and(|value| value.to_string() == "true")
-    {
-        let collect = async {
-            work_store::WorkStore::from_env(&env)?
-                .collect_disclosures()
-                .await
-        };
-        if collect.await.is_err() {
-            worker::console_error!("{{\"event\":\"work_disclosure_gc_failure\"}}");
-        }
-    }
     if event.cron() == "* * * * *"
         && vault_owner_records::collect(&env, event.schedule() as u64)
             .await
