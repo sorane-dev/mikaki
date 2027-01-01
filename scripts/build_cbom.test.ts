@@ -24,8 +24,7 @@ test('CBOM crypto inventory is source-checked for worker and userinfo-claim-work
   );
   assert.ok(xwing);
   const xwingAlg = xwing.cryptoProperties.algorithmProperties as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   assert.equal(xwingAlg?.algorithmFamily, 'ML-KEM');
   assert.equal(xwingAlg?.parameterSetIdentifier, 'X-Wing');
   assert.ok(normal.components.some((item) => item.name === 'HKDF-SHA-384 Vault recipient KDF'));
@@ -46,8 +45,7 @@ test('CBOM crypto inventory is source-checked for worker and userinfo-claim-work
     for (const component of bom.components) {
       if (component.cryptoProperties.assetType === 'algorithm') {
         const alg = component.cryptoProperties.algorithmProperties as
-          | Record<string, unknown>
-          | undefined;
+          Record<string, unknown> | undefined;
         const family = alg?.algorithmFamily;
         if (typeof family === 'string') {
           assert.ok(
