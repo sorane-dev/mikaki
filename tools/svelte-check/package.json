@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "svelte": "5.63.0",
+    "svelte": "5.64.0",
     "svelte-check": "4.8.2",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   }
