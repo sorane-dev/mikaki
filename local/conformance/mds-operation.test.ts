@@ -93,7 +93,7 @@ test('failing download retains snapshot; same serial cannot extend its lifetime;
     store.accept({ ...input, now: input.now + 3600 });
     assert.equal(store.status(input.now + 3600).first_seen, input.now);
     assert.throws(() => store.forRegistration(input.now + 86401), /mds_stale/);
-    assert.throws(() => store.accept({ ...input, now: input.now - 301 }), /mds_stale/);
+    assert.throws(() => store.accept({ ...input, now: input.now - 301 }), /"code":"metadata"/);
     assert.throws(() => store.forRegistration(2000000000));
   } finally {
     store.close();
