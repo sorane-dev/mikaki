@@ -226,7 +226,10 @@
       ],
       "expectedHostRejectionModules": [
         "oid4vp-1final-wallet-negative-test-invalid-request-object-signature",
-        "oid4vp-1final-wallet-negative-test-mismatched-client-id"
+        "oid4vp-1final-wallet-negative-test-invalid-request-object-typ",
+        "oid4vp-1final-wallet-negative-test-missing-request-object-typ",
+        "oid4vp-1final-wallet-negative-test-mismatched-client-id",
+        "oid4vp-1final-wallet-negative-test-claim-not-in-credential"
       ]
     }
   }
