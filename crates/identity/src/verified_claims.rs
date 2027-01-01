@@ -840,3 +840,49 @@ pub fn format_rfc3339_utc(unix_seconds: u64) -> Result<String, Error> {
         "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"
     ))
 }
+
+/// Validates an allowlisted App Link / Universal Link completion URL for `link_only` browser approvals.
+/// Enforces ADR 0018/0020 domain separation (strictly distinct from `issuer_origin`), HTTPS-only,
+/// canonical form, non-root path, no credentials/port, and no query/fragment parameters.
+pub fn validate_link_completion_url(raw: &str, issuer_origin: &str) -> Result<String, Error> {
+    if raw.is_empty()
+        || raw.len() > 256
+        || raw
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+        return Err(Error::InvalidRequest);
+    }
+    let parsed = url::Url::parse(raw).map_err(|_| Error::InvalidRequest)?;
+    let issuer = url::Url::parse(issuer_origin).map_err(|_| Error::InvalidRequest)?;
+    if parsed.scheme() != "https"
+        || parsed.as_str() != raw
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(Error::InvalidRequest);
+    }
+    let path = parsed.path();
+    if !path.starts_with('/') || path.len() <= 1 || path.contains("//") {
+        return Err(Error::InvalidRequest);
+    }
+    let Some(url::Host::Domain(domain)) = parsed.host() else {
+        return Err(Error::InvalidRequest);
+    };
+    if !domain.contains('.')
+        || domain.eq_ignore_ascii_case("localhost")
+        || domain.ends_with(".localhost")
+        || domain.ends_with(".local")
+        || domain.ends_with(".internal")
+    {
+        return Err(Error::InvalidRequest);
+    }
+    let issuer_host = issuer.host_str().ok_or(Error::InvalidRequest)?;
+    if domain.eq_ignore_ascii_case(issuer_host) {
+        return Err(Error::InvalidRequest);
+    }
+    Ok(parsed.into())
+}

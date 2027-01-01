@@ -325,6 +325,42 @@ pub(super) const LINK_ONLY_HOLDER: &str = r#"{"mode":"link_only"}"#;
 pub(super) fn is_link_only(raw: &str) -> bool {
     raw == LINK_ONLY_HOLDER
 }
+pub(super) fn link_completion_url(ctx: &RouteContext<()>) -> worker::Result<Option<String>> {
+    let Ok(raw) = ctx.env.var("IDENTITY_LINK_COMPLETION_URL") else {
+        return Ok(None);
+    };
+    let root = issuer(ctx)?
+        .trim_end_matches("/identity/issuer")
+        .to_string();
+    mikaki_identity::verified_claims::validate_link_completion_url(&raw.to_string(), &root)
+        .map(Some)
+        .map_err(|_| server_error())
+}
+pub(super) fn link_complete_response(
+    message: &str,
+    completion_url: Option<&str>,
+) -> worker::Result<Response> {
+    let escape = crate::i18n::html_escape;
+    let app_link = match completion_url {
+        Some(url) => format!(
+            "<p><a href='{}' rel='noopener noreferrer'>アプリに戻る</a></p>",
+            escape(url)
+        ),
+        None => String::new(),
+    };
+    Response::builder()
+        .with_header("Cache-Control", "no-store")?
+        .with_header("Referrer-Policy", "no-referrer")?
+        .with_header("X-Content-Type-Options", "nosniff")?
+        .with_header(
+            "Content-Security-Policy",
+            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        )?
+        .from_html(format!(
+            "<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>紐付け完了</title><main><p>{}</p>{app_link}<p><a href=/identity>紐付けた属性を確認</a></p></main></html>",
+            escape(message),
+        ))
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Intake {
@@ -643,14 +679,24 @@ pub async fn approve_post(mut req: Request, ctx: RouteContext<()>) -> worker::Re
             return error(403, "document_revalidation_required");
         }
     }
+    let completion = if body.decision == "link" {
+        let Ok(url) = link_completion_url(&ctx) else {
+            return error(503, "issuer_unavailable");
+        };
+        url
+    } else {
+        None
+    };
     let r=db.prepare("UPDATE identity_transaction SET state=?1,csrf_hash=NULL,poll_hash=CASE WHEN ?7='link' THEN tx_id ELSE poll_hash END WHERE tx_id=?2 AND csrf_hash=?3 AND session_hash=?4 AND account_id=?5 AND state='pending' AND expires_at>unixepoch() AND policy_hash=?6 AND holder_json=?8")
         .bind(&[js(state),js(&body.tx),js(&hash(&body.csrf)),js(&owner.secret_hash),js(&owner.account_id),js(&policy_hash),js(&body.decision),js(holder_json)])?.run().await?;
     if r.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return error(409, "transaction_unavailable");
     }
     if body.decision == "link" {
-        return Response::builder().with_header("Cache-Control", "no-store")?
-            .from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>紐付け完了</title><p>属性をアカウントに紐付けました。証明書の受領は、利用するwalletから開始して別途承認してください。</p><a href=/identity>紐付けた属性を確認</a></html>");
+        return link_complete_response(
+            "属性をアカウントに紐付けました。証明書の受領は、利用するwalletから開始して別途承認してください。",
+            completion.as_deref(),
+        );
     }
     Response::builder().with_header("Cache-Control","no-store")?.from_html("<!doctype html><html lang=ja><meta charset=utf-8><title>操作完了</title><p>操作が完了しました。Mikakiアプリに戻って受取操作を続けてください。</p></html>")
 }
