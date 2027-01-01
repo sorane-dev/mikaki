@@ -3852,7 +3852,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
         alg: 'ECDH-ES',
         use: 'enc',
       };
-      const decryptExternalReceipt = async (response: Response) =>
+      const decryptExternalReceipt = async (response: { text(): Promise<string> }) =>
         JSON.parse(
           Buffer.from(
             (await compactDecrypt(await response.text(), externalRecipient.privateKey)).plaintext,
