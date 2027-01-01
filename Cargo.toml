@@ -14,10 +14,10 @@ ciborium = "=0.2.2"
 futures-util = "=0.3.34"
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "alloc"] }
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
+serde_json = "=1.0.158"
 sha2 = "=0.11.3"
 subtle = "=2.6.1"
-wasm-bindgen = "=0.2.130"
+wasm-bindgen = "=0.2.132"
 url = "=2.5.9"
 
 [workspace.lints.rust]

@@ -22,10 +22,10 @@ zeroize = "=1.9.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 futures-util.workspace = true
-js-sys = "=0.3.107"
-wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.109"
+wasm-bindgen-futures = "=0.4.82"
 wasm-bindgen.workspace = true
-worker = "=0.9.0"
+worker = "=0.10.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
