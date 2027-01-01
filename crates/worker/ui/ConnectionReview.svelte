@@ -43,7 +43,9 @@
     <div>
       <dt>{m.loginConnectionPurpose()}</dt>
       <dd>
-        {#if connection.scope.split(' ').includes('email') && connection.scope.split(' ').includes('profile')}
+        {#if connection.scope.split(' ').includes('email') && connection.scope
+            .split(' ')
+            .includes('profile')}
           {m.loginPurposeAccessEmail()} / {m.loginPurposeProfile()}
         {:else if connection.scope.split(' ').includes('email')}
           {m.loginPurposeAccessEmail()}

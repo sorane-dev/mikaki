@@ -152,7 +152,10 @@ test('Docs archive verifier and extractor accept valid USTAR archives and reject
       ['out-of-scope file', { path: 'node_modules/.bin/wrangler', body: Buffer.from('#!/bin/sh') }],
       ['path traversal', { path: '../escape.txt', body: Buffer.from('escape') }],
       ['symlink member', { path: 'apps/mikaki-docs/dist/link', typeflag: 50 }],
-      ['extra unattested asset', { path: 'apps/mikaki-docs/dist/extra.html', body: Buffer.from('x') }],
+      [
+        'extra unattested asset',
+        { path: 'apps/mikaki-docs/dist/extra.html', body: Buffer.from('x') },
+      ],
     ] as const) {
       const bad = join(root, `bad-${label.replace(/\s+/g, '-')}.tar.gz`);
       await writeFile(bad, buildUstarArchive([...baseEntries, extra]));

@@ -257,7 +257,10 @@ export async function verifyDocsReleaseArchive(
   const bundleBytes = files.get(bundlePath);
   assert.ok(manifestBytes, 'Docs release archive is missing manifest.json');
   assert.ok(bundleBytes, 'Docs release archive is missing bundle/worker.js');
-  assert.ok(files.has(`${assetsDirectory}/index.html`), 'Docs release archive is missing index.html');
+  assert.ok(
+    files.has(`${assetsDirectory}/index.html`),
+    'Docs release archive is missing index.html',
+  );
   const manifest = JSON.parse(
     new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes),
   ) as DocsReleaseManifest;

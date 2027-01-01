@@ -37,10 +37,7 @@ export const bootstrapHex = (v: unknown): v is string =>
 const hex32 = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
 export const bootstrapUuid = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
-export function bootstrapClosed(
-  v: unknown,
-  keys: readonly string[],
-): v is Record<string, unknown> {
+export function bootstrapClosed(v: unknown, keys: readonly string[]): v is Record<string, unknown> {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
   const actual = Object.keys(v);
   return actual.length === keys.length && keys.every((k) => Object.hasOwn(v, k));

@@ -33,6 +33,14 @@ export async function prepareEudiAttesterFixture(checkout: string, directory: st
     declaration +
       '\n\tif mikakiFixtureJWTProof() { if _, offered := credentialProofTypes(metadata, configID)["jwt"]; offered { return "jwt" } }',
   );
+  const dpopKeyDeclaration =
+    'func (w *Wallet) dpopKeyFor(oauthMeta map[string]any) *ecdsa.PrivateKey {';
+  assert.equal(text.split(dpopKeyDeclaration).length, 2);
+  text = text.replace(
+    dpopKeyDeclaration,
+    dpopKeyDeclaration +
+      '\n\tif usesDPoP(oauthMeta) { if k := mikakiDPoPKeyMaterial(); k != nil { return k } }',
+  );
   await writeFile(source, text);
   const issuance = join(copied, 'internal/wallet/issuance.go');
   let issuanceText = await readFile(issuance, 'utf8');
