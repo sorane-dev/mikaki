@@ -820,7 +820,7 @@ pub async fn metadata(_req: Request, ctx: RouteContext<()>) -> worker::Result<Re
         }
         for configuration in metadata["credential_configurations_supported"]
             .as_object_mut()
-            .unwrap()
+            .ok_or_else(server_error)?
             .values_mut()
         {
             configuration["proof_types_supported"]["jwt"]["key_attestations_required"] =
@@ -858,16 +858,21 @@ pub async fn oauth_metadata(_req: Request, ctx: RouteContext<()>) -> worker::Res
     }
     let iss = issuer(&ctx)?;
     let haip_only = wallet::haip_configured(&ctx);
-    let mut metadata = if haip_only {
-        json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":[],"token_endpoint_auth_methods_supported":["attest_jwt_client_auth"],"pre-authorized_grant_anonymous_access_supported":false,"scopes_supported":["linked_document"]})
+    let mut grant_types: Vec<Value> = if haip_only {
+        Vec::new()
     } else {
-        json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"],"token_endpoint_auth_methods_supported":["none"],"pre-authorized_grant_anonymous_access_supported":true,"scopes_supported":["linked_document"]})
+        vec![json!(
+            "urn:ietf:params:oauth:grant-type:pre-authorized_code"
+        )]
+    };
+    let mut scopes = vec![json!("linked_document")];
+    let mut metadata = if haip_only {
+        json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":[],"token_endpoint_auth_methods_supported":["attest_jwt_client_auth"],"pre-authorized_grant_anonymous_access_supported":false,"scopes_supported":[]})
+    } else {
+        json!({"issuer":iss,"token_endpoint":format!("{iss}/token"),"jwks_uri":format!("{iss}/jwks"),"grant_types_supported":[],"token_endpoint_auth_methods_supported":["none"],"pre-authorized_grant_anonymous_access_supported":true,"scopes_supported":[]})
     };
     if passport::enabled(&ctx) {
-        metadata["scopes_supported"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!(mikaki_identity::passport::credential::CONFIGURATION));
+        scopes.push(json!(mikaki_identity::passport::credential::CONFIGURATION));
     }
     if wallet::enabled(&ctx) {
         wallet::validate_haip(&ctx)?;
@@ -876,26 +881,22 @@ pub async fn oauth_metadata(_req: Request, ctx: RouteContext<()>) -> worker::Res
             metadata["client_attestation_signing_alg_values_supported"] = json!(["ES256"]);
             metadata["client_attestation_pop_signing_alg_values_supported"] = json!(["ES256"]);
             metadata["require_pushed_authorization_requests"] = json!(true);
-            metadata["grant_types_supported"] = json!([]);
+            grant_types.clear();
             metadata["pre-authorized_grant_anonymous_access_supported"] = json!(false);
         }
         metadata["authorization_endpoint"] = json!(format!("{iss}/authorize"));
         metadata["pushed_authorization_request_endpoint"] = json!(format!("{iss}/par"));
         metadata["dpop_signing_alg_values_supported"] = json!(["ES256"]);
-        metadata["grant_types_supported"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!("authorization_code"));
+        grant_types.push(json!("authorization_code"));
         metadata["response_types_supported"] = json!(["code"]);
         metadata["code_challenge_methods_supported"] = json!(["S256"]);
         metadata["authorization_response_iss_parameter_supported"] = json!(true);
         if mdoc_certificate(&ctx)?.is_some() {
-            metadata["scopes_supported"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!(mdoc::CONFIGURATION));
+            scopes.push(json!(mdoc::CONFIGURATION));
         }
     }
+    metadata["grant_types_supported"] = Value::Array(grant_types);
+    metadata["scopes_supported"] = Value::Array(scopes);
     response(metadata)
 }
 pub async fn jwks(_req: Request, ctx: RouteContext<()>) -> worker::Result<Response> {
@@ -1200,9 +1201,8 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
     };
     let wire_batch = pool
         .as_ref()
-        .is_some_and(|s| s.budget.mode == mikaki_identity::age_pool::Mode::Batch);
-    if wire_batch {
-        let state = pool.as_ref().unwrap();
+        .filter(|s| s.budget.mode == mikaki_identity::age_pool::Mode::Batch);
+    if let Some(state) = wire_batch {
         if !encrypted_request
             || response_encryption.is_none()
             || if attestation_proof {
@@ -1226,7 +1226,7 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
         {
             return error(400, "invalid_age_batch");
         }
-    } else if !wire_batch && proofs.len() != 1 {
+    } else if wire_batch.is_none() && proofs.len() != 1 {
         return error(400, "invalid_proof");
     }
     let proof = &proofs[0];
@@ -1267,15 +1267,10 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
             }
             let verified = if let Some(policy) = &key_policy {
                 if attestation_proof {
-                    if wire_batch {
+                    if let Some(state) = wire_batch {
                         // Count verified keys, not attestation JWTs. Do not let
                         // a later proof expand the remaining approved budget.
-                        let remaining = pool
-                            .as_ref()
-                            .unwrap()
-                            .budget
-                            .size
-                            .saturating_sub(holders.len());
+                        let remaining = state.budget.size.saturating_sub(holders.len());
                         mikaki_identity::key_attestation::verify_grouped(
                             proof,
                             &nonce,
@@ -1332,7 +1327,7 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
         }
         holders = intake_keys;
     }
-    if wire_batch && pool.as_ref().unwrap().batch(&holders).is_err() {
+    if wire_batch.is_some_and(|state| state.batch(&holders).is_err()) {
         return error(400, "invalid_proof");
     }
     let document: VerifiedDocument =
@@ -1429,24 +1424,14 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
             WorkersCryptoRandom.fill(salt).map_err(|_| server_error())?;
         }
         let credential = Zeroizing::new(
-            match certificate.as_deref() {
-                Some(cert) => mdoc::issue_with_profile(
+            match (certificate.as_deref(), signing_trust.as_ref()) {
+                (Some(cert), _) => mdoc::issue_with_profile(
                     &key, cert, holder, &document, validity, &salts, &profile,
                 ),
-                None if signing_trust.is_some() => {
-                    issuance::issue_with_certificate_trust_and_profile(
-                        &key,
-                        &kid,
-                        &iss,
-                        holder,
-                        &document,
-                        validity,
-                        &salts,
-                        signing_trust.as_ref().unwrap(),
-                        &profile,
-                    )
-                }
-                None => issuance::issue_with_profile(
+                (None, Some(trust)) => issuance::issue_with_certificate_trust_and_profile(
+                    &key, &kid, &iss, holder, &document, validity, &salts, trust, &profile,
+                ),
+                (None, None) => issuance::issue_with_profile(
                     &key, &kid, &iss, holder, &document, validity, &salts, &profile,
                 ),
             }
@@ -1456,7 +1441,7 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
     }
     let payload = json!({"credentials":credentials});
     let plain = Zeroizing::new(serde_json::to_vec(&payload)?);
-    if wire_batch && plain.len() > envelope::BATCH_RESPONSE_PLAIN_LIMIT {
+    if wire_batch.is_some() && plain.len() > envelope::BATCH_RESPONSE_PLAIN_LIMIT {
         return error(400, "invalid_age_batch");
     }
     // Prepare authenticated ciphertext before committing nonce/budget consumption.
@@ -1470,7 +1455,7 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
             .fill(&mut iv)
             .map_err(|_| server_error())?;
         Some(
-            (if wire_batch {
+            (if wire_batch.is_some() {
                 envelope::encrypt_batch_response
             } else {
                 envelope::encrypt_response
