@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { calculateJwkThumbprint, exportJWK, generateKeyPair, jwtVerify, SignJWT } from 'jose';
+import {
+  CompactEncrypt,
+  compactDecrypt,
+  importJWK,
+  calculateJwkThumbprint,
+  exportJWK,
+  generateKeyPair,
+  jwtVerify,
+  SignJWT,
+} from 'jose';
 import { verifyMdocIssuer, field } from './support/mdoc-test.ts';
 import { receiveWithMultipaz } from './support/multipaz-wallet.ts';
 import { agePresentationVectors, verifyAgePresentations } from './support/age-presentation.ts';
