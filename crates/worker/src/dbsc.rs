@@ -271,12 +271,21 @@ pub(crate) async fn refresh(
     let Some(session_id) = structured_string(&session_header) else {
         return crate::vault_http::error(400, "invalid_session_id");
     };
-    let known = db.prepare("SELECT 1 AS valid FROM dbsc_session d JOIN sso_session s ON s.sso_id=d.sso_id JOIN account_security a ON a.account_id=s.account_id JOIN credential c ON c.account_id=a.account_id AND c.credential_id=s.credential_id WHERE d.session_id=?1 AND s.revoked=0 AND s.expires_at>?2 AND a.active=1 AND a.epoch=s.epoch AND c.active=1")
+    let session = db
+        .prepare(
+            "SELECT d.sso_id, d.public_key_sec1 FROM dbsc_session d \
+         JOIN sso_context sc ON sc.sso_id=d.sso_id \
+         JOIN sso_session s ON s.sso_id=d.sso_id \
+         JOIN account_security a ON a.account_id=s.account_id \
+         JOIN credential c ON c.account_id=a.account_id AND c.credential_id=s.credential_id \
+         WHERE d.session_id=?1 AND s.revoked=0 AND s.expires_at>?2 AND a.active=1 AND a.epoch=s.epoch AND c.active=1",
+        )
         .bind(&[JsValue::from_str(session_id), JsValue::from_f64(now as f64)])?
-        .first::<i32>(Some("valid")).await?.is_some();
-    if !known {
+        .first::<DbscSessionRow>(None)
+        .await?;
+    let Some(session) = session else {
         return crate::vault_http::error(401, "unknown_dbsc_session");
-    }
+    };
     let Some(header) = request.headers().get("Secure-Session-Response")? else {
         return rechallenge(&db, session_id).await;
     };
@@ -299,34 +308,6 @@ pub(crate) async fn refresh(
         Some(claims) => claims,
         None => return crate::vault_http::error(400, "malformed_jwt"),
     };
-
-    let session_row = db
-        .prepare("SELECT sso_id, public_key_sec1 FROM dbsc_session WHERE session_id = ?1")
-        .bind(&[JsValue::from_str(session_id)])?
-        .first::<DbscSessionRow>(None)
-        .await?;
-
-    let Some(session) = session_row else {
-        return crate::vault_http::error(401, "unknown_dbsc_session");
-    };
-
-    // Verify parent SSO session is still active
-    let sso_active = db
-        .prepare(
-            "SELECT 1 AS valid FROM sso_context c JOIN sso_session s ON s.sso_id = c.sso_id \
-         WHERE s.sso_id = ?1 AND s.expires_at > ?2 AND s.revoked=0 AND EXISTS(SELECT 1 FROM account_security a JOIN credential cr ON cr.account_id=a.account_id AND cr.credential_id=s.credential_id WHERE a.account_id=s.account_id AND a.active=1 AND a.epoch=s.epoch AND cr.active=1)",
-        )
-        .bind(&[
-            JsValue::from_str(&session.sso_id),
-            JsValue::from_f64(now as f64),
-        ])?
-        .first::<i32>(Some("valid"))
-        .await?
-        .is_some();
-
-    if !sso_active {
-        return crate::vault_http::error(401, "parent_session_expired");
-    }
 
     // Verify DBSC proof against stored public key
     if verify_dbsc_refresh_async(

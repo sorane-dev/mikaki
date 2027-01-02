@@ -1253,150 +1253,43 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
     let Ok(nonce) = issuance::proof_nonce(proof) else {
         return error(400, "invalid_proof");
     };
-    let mut holders = Vec::with_capacity(proofs.len());
-    let mut attestation_deadline = None;
-    if let Some(client) = row.client_id.as_deref() {
-        let key_policy = if wallet::haip(&ctx) {
-            Some(wallet::key_attestation_policy(&ctx)?.0)
-        } else {
-            None
-        };
-        for proof in proofs {
-            if issuance::proof_nonce(proof).ok().as_deref() != Some(&nonce) {
-                return error(400, "invalid_nonce");
-            }
-            let verified = if let Some(policy) = &key_policy {
-                if attestation_proof {
-                    if let Some(state) = wire_batch {
-                        // Count verified keys, not attestation JWTs. Do not let
-                        // a later proof expand the remaining approved budget.
-                        let remaining = state.budget.size.saturating_sub(holders.len());
-                        mikaki_identity::key_attestation::verify_grouped(
-                            proof,
-                            &nonce,
-                            policy,
-                            remaining,
-                            now()?,
-                        )
-                        .map(|v| (v.holders, Some(v.expires_at)))
-                    } else {
-                        mikaki_identity::key_attestation::verify(
-                            proof,
-                            &nonce,
-                            policy,
-                            false,
-                            now()?,
-                        )
-                        .map(|v| (vec![v.holder], Some(v.expires_at)))
-                    }
-                } else {
-                    issuance::verify_attested_wallet_proof(
-                        proof,
-                        &iss,
-                        &nonce,
-                        client,
-                        policy,
-                        now()?,
-                    )
-                    .map(|(h, e)| (vec![h], Some(e)))
-                }
-            } else {
-                issuance::verify_wallet_proof(proof, &iss, &nonce, client, now()?)
-                    .map(|h| (vec![h], None))
-            };
-            let (proof_holders, expiry) = match verified {
-                Ok(value) => value,
-                Err("invalid_nonce") => return error(400, "invalid_nonce"),
-                Err(_) => return error(400, "invalid_proof"),
-            };
-            if let Some(expiry) = expiry {
-                attestation_deadline = Some(attestation_deadline.unwrap_or(u64::MAX).min(expiry));
-            }
-            for holder in proof_holders {
-                match wallet::fresh_pool_holder(&ctx, &row, &holder) {
-                    Ok(false) => return error(400, "invalid_proof"),
-                    Err(_) => return error(403, "document_revalidation_required"),
-                    Ok(true) => {}
-                }
-                holders.push(holder);
-            }
-        }
-    } else {
-        if attestation_proof {
-            return error(400, "invalid_proof");
-        }
-        holders = intake_keys;
-    }
-    if wire_batch.is_some_and(|state| state.batch(&holders).is_err()) {
-        return error(400, "invalid_proof");
-    }
+    let (holders, attestation_deadline) = match verify_credential_proofs(
+        &ctx,
+        &row,
+        VerifyProofsParams {
+            proofs,
+            iss: &iss,
+            nonce: &nonce,
+            attestation_proof,
+            wire_batch,
+            intake_keys,
+        },
+    ) {
+        Ok(CredentialStep::Continue(value)) => value,
+        Ok(CredentialStep::Respond(response)) => return Ok(response),
+        Err(err) => return Err(err),
+    };
     let document: VerifiedDocument =
         serde_json::from_str(&row.document_json).map_err(|_| server_error())?;
-    let (trust, policy_hash) = policy(&ctx)?;
-    let time = now()?;
-    let trusted_key = trust.iter().find(|k| {
-        k.id == document.trusted_key_id
-            && k.document_type == document.attributes.document_type
-            && k.not_before <= time
-            && time < k.not_after
-    });
-    let Some(trusted_key) = trusted_key.filter(|_| row.policy_hash == policy_hash) else {
-        return error(403, "document_revalidation_required");
-    };
-    #[derive(Deserialize)]
-    struct LinkageDeadline {
-        valid_until: u64,
-    }
-    let linkage=db.prepare("SELECT d.valid_until FROM identity_document d JOIN account_security a ON a.account_id=d.account_id WHERE d.document_id=?1 AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash=?2 AND a.active=1 AND a.epoch=d.epoch")
-        .bind(&[js(row.document_id.as_deref().unwrap_or(&row.tx_id)),js(&policy_hash)])?.first::<LinkageDeadline>(None).await?;
-    let Some(linkage) = linkage else {
-        return error(403, "document_revalidation_required");
-    };
-    let mut deadline = linkage
-        .valid_until
-        .min(trusted_key.not_after)
-        .min(attestation_deadline.unwrap_or(u64::MAX));
     let (key, kid) = signing(&ctx)?;
-    use mikaki_identity::credential_certificate::{Purpose, verify as verify_chain};
-    let purpose = if certificate.is_some() {
-        Purpose::Mdoc
-    } else {
-        Purpose::SdJwt
-    };
-    let signing_trust = credential_trust(&ctx, purpose)?;
-    let mut signing_not_before = 0;
-    if let Some(trust) = &signing_trust {
-        let (chain, end) = verify_chain(
-            trust,
-            &PublicJwk::from_key(key.verifying_key()),
-            purpose,
-            time,
-        )
-        .map_err(|_| server_error())?;
-        deadline = deadline.min(end);
-        for cert in chain {
-            signing_not_before = signing_not_before.max(
-                mikaki_identity::credential_certificate::not_before(&cert)
-                    .map_err(|_| server_error())?,
-            );
-        }
-    }
-    if let Some(cert) = certificate.as_deref() {
-        deadline = deadline.min(
-            mdoc::certificate_valid_until(cert, &PublicJwk::from_key(key.verifying_key()), time)
-                .map_err(|_| server_error())?,
-        );
-    }
-    let Ok(validity) = issuance::Validity::new(&document, time, deadline) else {
-        return error(403, "document_revalidation_required");
-    };
-    let validity = if wallet::haip(&ctx) {
-        let Ok(rounded) = validity.rounded_minutes(signing_not_before) else {
-            return error(403, "document_revalidation_required");
-        };
-        rounded
-    } else {
-        validity
+    let ResolvedValidity {
+        policy_hash,
+        time,
+        validity,
+        signing_trust,
+    } = match resolve_credential_validity(
+        &ctx,
+        &db,
+        &row,
+        &document,
+        &key,
+        certificate.as_deref(),
+        attestation_deadline,
+    )
+    .await?
+    {
+        CredentialStep::Continue(value) => value,
+        CredentialStep::Respond(response) => return Ok(response),
     };
     if attestation_deadline.is_none()
         && proofs.iter().zip(&holders).any(|(proof, holder)| {
@@ -1410,60 +1303,23 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
     if present.is_none() {
         return error(400, "invalid_nonce");
     }
-    let Ok(profile) = claim_profile(&ctx) else {
-        return error(503, "issuer_unavailable");
-    };
-    let count = profile.values(&document, validity.evaluated_at()).len();
-    if count == 0 {
-        return error(403, "document_revalidation_required");
-    }
-    let mut credentials = Vec::with_capacity(holders.len());
-    for holder in &holders {
-        let mut salts = vec![[0; 16]; count];
-        for salt in &mut salts {
-            WorkersCryptoRandom.fill(salt).map_err(|_| server_error())?;
-        }
-        let credential = Zeroizing::new(
-            match (certificate.as_deref(), signing_trust.as_ref()) {
-                (Some(cert), _) => mdoc::issue_with_profile(
-                    &key, cert, holder, &document, validity, &salts, &profile,
-                ),
-                (None, Some(trust)) => issuance::issue_with_certificate_trust_and_profile(
-                    &key, &kid, &iss, holder, &document, validity, &salts, trust, &profile,
-                ),
-                (None, None) => issuance::issue_with_profile(
-                    &key, &kid, &iss, holder, &document, validity, &salts, &profile,
-                ),
-            }
-            .map_err(|_| server_error())?,
-        );
-        credentials.push(json!({"credential":&*credential}));
-    }
-    let payload = json!({"credentials":credentials});
-    let plain = Zeroizing::new(serde_json::to_vec(&payload)?);
-    if wire_batch.is_some() && plain.len() > envelope::BATCH_RESPONSE_PLAIN_LIMIT {
-        return error(400, "invalid_age_batch");
-    }
-    // Prepare authenticated ciphertext before committing nonce/budget consumption.
-    let encrypted_response = if let Some(parameters) = response_encryption {
-        let mut entropy = Zeroizing::new([0u8; 32]);
-        let mut iv = [0u8; 12];
-        WorkersCryptoRandom
-            .fill(&mut *entropy)
-            .map_err(|_| server_error())?;
-        WorkersCryptoRandom
-            .fill(&mut iv)
-            .map_err(|_| server_error())?;
-        Some(
-            (if wire_batch.is_some() {
-                envelope::encrypt_batch_response
-            } else {
-                envelope::encrypt_response
-            })(&plain, &parameters, *entropy, iv)
-            .map_err(|_| server_error())?,
-        )
-    } else {
-        None
+    let (payload, encrypted_response) = match mint_and_encrypt_credentials(
+        &ctx,
+        MintCredentialsParams {
+            key: &key,
+            kid: &kid,
+            iss: &iss,
+            holders: &holders,
+            document: &document,
+            validity,
+            certificate: certificate.as_deref(),
+            signing_trust: signing_trust.as_ref(),
+            wire_batch: wire_batch.is_some(),
+            response_encryption: response_encryption.as_ref(),
+        },
+    )? {
+        CredentialStep::Continue(value) => value,
+        CredentialStep::Respond(response) => return Ok(response),
     };
     // D1 triggers check the live account/document and consume nonce in the SAME atomic statement.
     let committed = if row.document_id.is_some() {
@@ -1484,6 +1340,324 @@ pub async fn credential(mut req: Request, ctx: RouteContext<()>) -> worker::Resu
             .fixed(ciphertext.into_bytes()));
     }
     response(payload)
+}
+
+enum CredentialStep<T> {
+    Continue(T),
+    Respond(Response),
+}
+
+struct ResolvedValidity {
+    policy_hash: String,
+    time: u64,
+    validity: issuance::Validity,
+    signing_trust: Option<mikaki_identity::credential_certificate::SigningTrust>,
+}
+
+struct VerifyProofsParams<'a> {
+    proofs: &'a [String],
+    iss: &'a str,
+    nonce: &'a str,
+    attestation_proof: bool,
+    wire_batch: Option<&'a mikaki_identity::age_pool::State>,
+    intake_keys: Vec<PublicJwk>,
+}
+
+struct MintCredentialsParams<'a> {
+    key: &'a issuance::IssuerSigningKey,
+    kid: &'a str,
+    iss: &'a str,
+    holders: &'a [PublicJwk],
+    document: &'a VerifiedDocument,
+    validity: issuance::Validity,
+    certificate: Option<&'a [u8]>,
+    signing_trust: Option<&'a mikaki_identity::credential_certificate::SigningTrust>,
+    wire_batch: bool,
+    response_encryption: Option<&'a mikaki_identity::issuance_encryption::ResponseEncryption>,
+}
+
+fn verify_credential_proofs(
+    ctx: &RouteContext<()>,
+    row: &Row,
+    params: VerifyProofsParams<'_>,
+) -> worker::Result<CredentialStep<(Vec<PublicJwk>, Option<u64>)>> {
+    let VerifyProofsParams {
+        proofs,
+        iss,
+        nonce,
+        attestation_proof,
+        wire_batch,
+        intake_keys,
+    } = params;
+    let mut holders = Vec::with_capacity(proofs.len());
+    let mut attestation_deadline = None;
+    if let Some(client) = row.client_id.as_deref() {
+        let key_policy = if wallet::haip(ctx) {
+            Some(wallet::key_attestation_policy(ctx)?.0)
+        } else {
+            None
+        };
+        for proof in proofs {
+            if issuance::proof_nonce(proof).ok().as_deref() != Some(nonce) {
+                return Ok(CredentialStep::Respond(error(400, "invalid_nonce")?));
+            }
+            let verified = if let Some(policy) = &key_policy {
+                if attestation_proof {
+                    if let Some(state) = wire_batch {
+                        // Count verified keys, not attestation JWTs. Do not let
+                        // a later proof expand the remaining approved budget.
+                        let remaining = state.budget.size.saturating_sub(holders.len());
+                        mikaki_identity::key_attestation::verify_grouped(
+                            proof,
+                            nonce,
+                            policy,
+                            remaining,
+                            now()?,
+                        )
+                        .map(|v| (v.holders, Some(v.expires_at)))
+                    } else {
+                        mikaki_identity::key_attestation::verify(
+                            proof,
+                            nonce,
+                            policy,
+                            false,
+                            now()?,
+                        )
+                        .map(|v| (vec![v.holder], Some(v.expires_at)))
+                    }
+                } else {
+                    issuance::verify_attested_wallet_proof(
+                        proof,
+                        iss,
+                        nonce,
+                        client,
+                        policy,
+                        now()?,
+                    )
+                    .map(|(h, e)| (vec![h], Some(e)))
+                }
+            } else {
+                issuance::verify_wallet_proof(proof, iss, nonce, client, now()?)
+                    .map(|h| (vec![h], None))
+            };
+            let (proof_holders, expiry) = match verified {
+                Ok(value) => value,
+                Err("invalid_nonce") => {
+                    return Ok(CredentialStep::Respond(error(400, "invalid_nonce")?));
+                }
+                Err(_) => return Ok(CredentialStep::Respond(error(400, "invalid_proof")?)),
+            };
+            if let Some(expiry) = expiry {
+                attestation_deadline = Some(attestation_deadline.unwrap_or(u64::MAX).min(expiry));
+            }
+            for holder in proof_holders {
+                match wallet::fresh_pool_holder(ctx, row, &holder) {
+                    Ok(false) => return Ok(CredentialStep::Respond(error(400, "invalid_proof")?)),
+                    Err(_) => {
+                        return Ok(CredentialStep::Respond(error(
+                            403,
+                            "document_revalidation_required",
+                        )?));
+                    }
+                    Ok(true) => {}
+                }
+                holders.push(holder);
+            }
+        }
+    } else {
+        if attestation_proof {
+            return Ok(CredentialStep::Respond(error(400, "invalid_proof")?));
+        }
+        holders = intake_keys;
+    }
+    if wire_batch.is_some_and(|state| state.batch(&holders).is_err()) {
+        return Ok(CredentialStep::Respond(error(400, "invalid_proof")?));
+    }
+    Ok(CredentialStep::Continue((holders, attestation_deadline)))
+}
+
+async fn resolve_credential_validity(
+    ctx: &RouteContext<()>,
+    db: &worker::d1::D1Database,
+    row: &Row,
+    document: &VerifiedDocument,
+    key: &issuance::IssuerSigningKey,
+    certificate: Option<&[u8]>,
+    attestation_deadline: Option<u64>,
+) -> worker::Result<CredentialStep<ResolvedValidity>> {
+    let (trust, policy_hash) = policy(ctx)?;
+    let time = now()?;
+    let trusted_key = trust.iter().find(|k| {
+        k.id == document.trusted_key_id
+            && k.document_type == document.attributes.document_type
+            && k.not_before <= time
+            && time < k.not_after
+    });
+    let Some(trusted_key) = trusted_key.filter(|_| row.policy_hash == policy_hash) else {
+        return Ok(CredentialStep::Respond(error(
+            403,
+            "document_revalidation_required",
+        )?));
+    };
+    #[derive(Deserialize)]
+    struct LinkageDeadline {
+        valid_until: u64,
+    }
+    let linkage=db.prepare("SELECT d.valid_until FROM identity_document d JOIN account_security a ON a.account_id=d.account_id WHERE d.document_id=?1 AND d.revoked=0 AND d.valid_until>unixepoch() AND d.policy_hash=?2 AND a.active=1 AND a.epoch=d.epoch")
+        .bind(&[js(row.document_id.as_deref().unwrap_or(&row.tx_id)),js(&policy_hash)])?.first::<LinkageDeadline>(None).await?;
+    let Some(linkage) = linkage else {
+        return Ok(CredentialStep::Respond(error(
+            403,
+            "document_revalidation_required",
+        )?));
+    };
+    let mut deadline = linkage
+        .valid_until
+        .min(trusted_key.not_after)
+        .min(attestation_deadline.unwrap_or(u64::MAX));
+    use mikaki_identity::credential_certificate::{Purpose, verify as verify_chain};
+    let purpose = if certificate.is_some() {
+        Purpose::Mdoc
+    } else {
+        Purpose::SdJwt
+    };
+    let signing_trust = credential_trust(ctx, purpose)?;
+    let mut signing_not_before = 0;
+    if let Some(trust) = &signing_trust {
+        let (chain, end) = verify_chain(
+            trust,
+            &PublicJwk::from_key(key.verifying_key()),
+            purpose,
+            time,
+        )
+        .map_err(|_| server_error())?;
+        deadline = deadline.min(end);
+        for cert in chain {
+            signing_not_before = signing_not_before.max(
+                mikaki_identity::credential_certificate::not_before(&cert)
+                    .map_err(|_| server_error())?,
+            );
+        }
+    }
+    if let Some(cert) = certificate {
+        deadline = deadline.min(
+            mdoc::certificate_valid_until(cert, &PublicJwk::from_key(key.verifying_key()), time)
+                .map_err(|_| server_error())?,
+        );
+    }
+    let Ok(validity) = issuance::Validity::new(document, time, deadline) else {
+        return Ok(CredentialStep::Respond(error(
+            403,
+            "document_revalidation_required",
+        )?));
+    };
+    let validity = if wallet::haip(ctx) {
+        let Ok(rounded) = validity.rounded_minutes(signing_not_before) else {
+            return Ok(CredentialStep::Respond(error(
+                403,
+                "document_revalidation_required",
+            )?));
+        };
+        rounded
+    } else {
+        validity
+    };
+    Ok(CredentialStep::Continue(ResolvedValidity {
+        policy_hash,
+        time,
+        validity,
+        signing_trust,
+    }))
+}
+
+fn mint_and_encrypt_credentials(
+    ctx: &RouteContext<()>,
+    params: MintCredentialsParams<'_>,
+) -> worker::Result<CredentialStep<(Value, Option<String>)>> {
+    use mikaki_identity::issuance_encryption as envelope;
+
+    let Ok(profile) = claim_profile(ctx) else {
+        return Ok(CredentialStep::Respond(error(503, "issuer_unavailable")?));
+    };
+    let count = profile
+        .values(params.document, params.validity.evaluated_at())
+        .len();
+    if count == 0 {
+        return Ok(CredentialStep::Respond(error(
+            403,
+            "document_revalidation_required",
+        )?));
+    }
+    let mut credentials = Vec::with_capacity(params.holders.len());
+    for holder in params.holders {
+        let mut salts = vec![[0; 16]; count];
+        for salt in &mut salts {
+            WorkersCryptoRandom.fill(salt).map_err(|_| server_error())?;
+        }
+        let credential = Zeroizing::new(
+            match (params.certificate, params.signing_trust) {
+                (Some(cert), _) => mdoc::issue_with_profile(
+                    params.key,
+                    cert,
+                    holder,
+                    params.document,
+                    params.validity,
+                    &salts,
+                    &profile,
+                ),
+                (None, Some(trust)) => issuance::issue_with_certificate_trust_and_profile(
+                    params.key,
+                    params.kid,
+                    params.iss,
+                    holder,
+                    params.document,
+                    params.validity,
+                    &salts,
+                    trust,
+                    &profile,
+                ),
+                (None, None) => issuance::issue_with_profile(
+                    params.key,
+                    params.kid,
+                    params.iss,
+                    holder,
+                    params.document,
+                    params.validity,
+                    &salts,
+                    &profile,
+                ),
+            }
+            .map_err(|_| server_error())?,
+        );
+        credentials.push(json!({"credential":&*credential}));
+    }
+    let payload = json!({"credentials":credentials});
+    let plain = Zeroizing::new(serde_json::to_vec(&payload)?);
+    if params.wire_batch && plain.len() > envelope::BATCH_RESPONSE_PLAIN_LIMIT {
+        return Ok(CredentialStep::Respond(error(400, "invalid_age_batch")?));
+    }
+    // Prepare authenticated ciphertext before committing nonce/budget consumption.
+    let encrypted_response = if let Some(parameters) = params.response_encryption {
+        let mut entropy = Zeroizing::new([0u8; 32]);
+        let mut iv = [0u8; 12];
+        WorkersCryptoRandom
+            .fill(&mut *entropy)
+            .map_err(|_| server_error())?;
+        WorkersCryptoRandom
+            .fill(&mut iv)
+            .map_err(|_| server_error())?;
+        Some(
+            (if params.wire_batch {
+                envelope::encrypt_batch_response
+            } else {
+                envelope::encrypt_response
+            })(&plain, parameters, *entropy, iv)
+            .map_err(|_| server_error())?,
+        )
+    } else {
+        None
+    };
+    Ok(CredentialStep::Continue((payload, encrypted_response)))
 }
 pub async fn documents(req: Request, ctx: RouteContext<()>) -> worker::Result<Response> {
     if !enabled(&ctx) {
