@@ -12,6 +12,7 @@ on:
       - config/**
       - local/conformance/haip-*
       - local/conformance/identity-issuance.test.ts
+      - local/conformance/identity-issuance/**
       - local/conformance/support/official-wallet-suite.ts
       - local/conformance/support/rust-haip-wallet.ts
       - local/conformance/support/rust-issuance-wallet.ts
@@ -42,6 +43,7 @@ on:
       - config/**
       - local/conformance/haip-*
       - local/conformance/identity-issuance.test.ts
+      - local/conformance/identity-issuance/**
       - local/conformance/support/official-wallet-suite.ts
       - local/conformance/support/rust-haip-wallet.ts
       - local/conformance/support/rust-issuance-wallet.ts
