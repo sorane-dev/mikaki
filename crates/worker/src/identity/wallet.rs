@@ -488,7 +488,7 @@ pub async fn authorize_get(req: Request, ctx: RouteContext<()>) -> worker::Resul
         let pushed = ctx.env.d1("DB")?.prepare("SELECT request_json,used,expires_at,redirect_uri,wallet_state FROM identity_wallet_par WHERE request_hash=?1 AND client_id=?2 AND client_policy_hash=?3")
             .bind(&[js(&hash(secret)),js(&client),js(&client_policy)])?.first::<Pushed>(None).await?;
         let Some(pushed) = pushed else {
-            return crate::authorization_par_error_page(&req, false);
+            return crate::authorize::authorization_par_error_page(&req, false);
         };
         if pushed.used != 0 || pushed.expires_at <= now()? {
             let Some(destination) = pushed.redirect_uri.filter(|uri| {
@@ -522,7 +522,7 @@ pub async fn authorize_get(req: Request, ctx: RouteContext<()>) -> worker::Resul
         )
     } else {
         if haip(&ctx) {
-            return crate::authorization_par_error_page(&req, true);
+            return crate::authorize::authorization_par_error_page(&req, true);
         }
         let Ok(request) = serde_urlencoded::from_str::<Authorization>(query) else {
             return error(400, "invalid_request");

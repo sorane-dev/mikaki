@@ -148,7 +148,7 @@ fn authorization_error_response(
         .empty())
 }
 
-fn authorization_par_error_page(
+pub(crate) fn authorization_par_error_page(
     request: &worker::Request,
     missing_reference: bool,
 ) -> worker::Result<worker::Response> {
