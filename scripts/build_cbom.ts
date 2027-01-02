@@ -97,7 +97,7 @@ const ASSETS: Asset[] = [
     'OP signing private key binding',
     'related-crypto-material',
     { type: 'private-key', id: 'OP_PRIVATE_JWK', securedBy: { mechanism: 'Software' } },
-    'crates/worker/src/lib.rs',
+    'crates/worker/src/discovery.rs',
     '.secret("OP_PRIVATE_JWK")',
   ],
   [
