@@ -1,4 +1,5 @@
 //! Shared bounded card parsing, evidence verification and first-party issuance profile.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 pub mod age_batch;
 pub mod age_pool;
 pub mod android_attestation_evidence;

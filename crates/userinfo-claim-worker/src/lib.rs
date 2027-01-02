@@ -1,4 +1,5 @@
 //! Dedicated recipient key boundary. No secret is returned to the OP Worker.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 #[cfg(any(test, target_arch = "wasm32"))]
 mod crypto;

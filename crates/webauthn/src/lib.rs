@@ -1,4 +1,5 @@
 //! Portable WebAuthn verification with explicit ceremony and attestation policy.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ciborium::Value;
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};

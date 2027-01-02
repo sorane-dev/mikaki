@@ -98,8 +98,27 @@ fn main() {
         commit.unwrap_or_default()
     );
     println!("cargo:rustc-env=MIKAKI_SOURCE_CLEAN={clean}");
-    let compiler = manifest.join("../../node_modules/typescript/bin/tsc");
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"));
+    println!("cargo:rerun-if-env-changed=MIKAKI_SKIP_UI_BUILD");
+    if env::var("MIKAKI_SKIP_UI_BUILD").as_deref() == Ok("1") {
+        assert!(
+            env::var("PROFILE").as_deref() != Ok("release"),
+            "MIKAKI_SKIP_UI_BUILD=1 is forbidden for release builds"
+        );
+        for asset in [
+            "login.js",
+            "login.css",
+            "vault.js",
+            "admin.js",
+            "complete.js",
+            "logout.js",
+            "waitlist.js",
+        ] {
+            fs::write(output.join(asset), "").expect("write stub UI asset");
+        }
+        return;
+    }
+    let compiler = manifest.join("../../node_modules/typescript/bin/tsc");
     let paraglide = manifest.join("../../node_modules/.bin/paraglide-js");
     let status = Command::new(paraglide)
         .arg("compile")

@@ -1,4 +1,5 @@
 //! Static confidential ES256 OIDC profile and typed protocol state.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 mod client_assertion;
 mod code;
 mod dbsc;

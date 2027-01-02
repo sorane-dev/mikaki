@@ -150,11 +150,7 @@ AgentStore is a privileged binding carrying the complete Agent catalog. It does 
 
 Local sensitivity checks separately weakened strict-field validation, replaced the transaction with individual statement runs, enabled lossy UTF-8 decoding, and raised the body limit by one byte. Each mutation failed its intended case. The original source was restored byte-for-byte, the service package rebuilt, and all nine cases passed again. These are detection checks, not confirmed vulnerabilities in the original implementation.
 
-Build with the same prerequisites as the owner matrix above, then run:
-
-```sh
-npm run test:security-boundaries
-```
+The `test:security-boundaries` script was removed from `package.json` under [ADR 0018](adr/0018-idp-focused-slimming.md); current service-boundary checks run via `npm run test:worker-contracts`.
 
 ## Agent grant disclosure and commit matrix
 
@@ -176,11 +172,7 @@ The local sensitivity pilot separately removed the final grant refresh, the exec
 
 This supplies scoped evidence for [ASVS 5.0.0 authorization requirements](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x17-V8-Authorization.md) `8.2.1`/`8.2.2` (L1, function/data permissions), `8.3.1` (L1, trusted service enforcement) and `8.3.2` (L3, immediate authorization changes). It is partial SEC-06/09 evidence, not complete ASVS compliance. It does not qualify browser/physical Passkeys, an external OAuth/MCP consumer, native/OP OIDC code-reuse policies, selected recipient UserInfo, remote D1, enabled Chat or Work external effects. A private-draft retry is not evidence that a remote side effect can safely be repeated.
 
-Build with the owner matrix prerequisites above, then run:
-
-```sh
-npm run test:security-grants
-```
+The `test:security-grants` script was removed from `package.json` under [ADR 0018](adr/0018-idp-focused-slimming.md); current owner authorization and bounded delegation core checks run via `npm run test:security-authorization` and `cargo test --workspace`.
 
 ## Identity trust expiry monitoring
 
