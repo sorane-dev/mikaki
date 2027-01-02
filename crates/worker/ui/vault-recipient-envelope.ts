@@ -1,7 +1,7 @@
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js';
-import { decodeBase64Url } from './vault-crypto.js';
-import { validateUserInfoRecipient, type UserInfoRecipient } from './recipient-directory.js';
+import { decodeBase64Url } from './vault-crypto.ts';
+import { validateUserInfoRecipient, type UserInfoRecipient } from './recipient-directory.ts';
 
 // Legacy v1 HPKE suite: ML-KEM-768, HKDF-SHA256, AES-256-GCM (PQ HPKE draft-04).
 // Recommended v2 hybrid HPKE suite: X-Wing (ML-KEM-768+X25519), HKDF-SHA384, AES-256-GCM.

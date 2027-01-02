@@ -1,4 +1,5 @@
 //! Cloudflare Workers platform adapter. Protocol decisions remain in `mikaki-oidc`.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 #[cfg(target_arch = "wasm32")]
 mod admin_invitations;

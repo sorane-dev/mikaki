@@ -1,4 +1,5 @@
 //! Small RP product rules, shared by the Worker through Wasm and native tests.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 use serde::Serialize;
 
 #[derive(Serialize)]

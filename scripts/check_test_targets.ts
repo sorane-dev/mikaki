@@ -62,10 +62,77 @@ export function extractWorkflowNpmRuns(workflow: string, content: string): Workf
   return calls;
 }
 
+export const normativeOperationalDocs = [
+  'README.md',
+  'AGENTS.md',
+  'docs/contributing.md',
+  'docs/security-ci.md',
+  'docs/test-quality.md',
+  'docs/security-verification-inventory.md',
+] as const;
+
+type DocNpmCall = {
+  doc: string;
+  line: number;
+  script: string;
+  prefix: string | null;
+};
+
+/** Extract static `npm run <script>` invocations from shell code blocks and command table cells. */
+export function extractDocNpmRuns(doc: string, content: string): DocNpmCall[] {
+  const calls: DocNpmCall[] = [];
+  const lines = content.split('\n');
+  let inFence = false;
+  let inShellFence = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const rawLine = lines[index];
+    const trimmed = rawLine.trim();
+    const fence = /^```([a-zA-Z0-9_-]*)/.exec(trimmed);
+    if (fence) {
+      if (inFence) {
+        inFence = false;
+        inShellFence = false;
+      } else {
+        inFence = true;
+        const lang = fence[1].toLowerCase();
+        inShellFence = lang === '' || lang === 'sh' || lang === 'bash' || lang === 'shell';
+      }
+      continue;
+    }
+    const targets: string[] = [];
+    if (inShellFence) {
+      if (trimmed && !trimmed.startsWith('#')) {
+        targets.push(trimmed);
+      }
+    } else if (!inFence && trimmed.startsWith('|')) {
+      const firstCell = trimmed.split('|')[1] ?? '';
+      for (const code of firstCell.matchAll(/`([^`]+)`/g)) {
+        targets.push(code[1]);
+      }
+    }
+    for (const target of targets) {
+      for (const match of target.matchAll(
+        /\bnpm\s+run\s+(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_:-]+))([^&|;`]*)/g,
+      )) {
+        const script = match[1] ?? match[2] ?? match[3];
+        if (!script || script.includes('$') || script.includes('{') || script.includes('<')) {
+          continue;
+        }
+        const rest = match[4] ?? '';
+        const prefixMatch = /--prefix(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s]+))/.exec(rest);
+        const prefix = prefixMatch?.[1] ?? prefixMatch?.[2] ?? prefixMatch?.[3] ?? null;
+        calls.push({ doc, line: index + 1, script, prefix });
+      }
+    }
+  }
+  return calls;
+}
+
 export function checkTestTargets(
   root: string = ROOT,
   coverageTests: readonly string[] = frontendCoverageTests,
-): { checkedTargets: number; checkedWorkflowCalls: number } {
+  normativeDocs: readonly string[] = normativeOperationalDocs,
+): { checkedTargets: number; checkedWorkflowCalls: number; checkedDocCalls: number } {
   const errors: string[] = [];
   const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     scripts?: Record<string, string>;
@@ -123,15 +190,30 @@ export function checkTestTargets(
     }
   }
 
-  if (errors.length > 0) {
-    throw new Error(`Invalid test or workflow targets:\n${errors.join('\n')}`);
+  let checkedDocCalls = 0;
+  for (const doc of normativeDocs) {
+    const docPath = join(root, doc);
+    if (!existsSync(docPath)) continue;
+    const content = readFileSync(docPath, 'utf8');
+    for (const call of extractDocNpmRuns(doc, content)) {
+      checkedDocCalls += 1;
+      const scripts = scriptsForPrefix(call.prefix);
+      if (!scripts || !(call.script in scripts)) {
+        const scope = call.prefix ? `${call.prefix}/package.json` : 'package.json';
+        errors.push(`${call.doc}:${call.line}: missing npm script "${call.script}" in ${scope}`);
+      }
+    }
   }
-  return { checkedTargets, checkedWorkflowCalls };
+
+  if (errors.length > 0) {
+    throw new Error(`Invalid test, workflow, or doc targets:\n${errors.join('\n')}`);
+  }
+  return { checkedTargets, checkedWorkflowCalls, checkedDocCalls };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { checkedTargets, checkedWorkflowCalls } = checkTestTargets();
+  const { checkedTargets, checkedWorkflowCalls, checkedDocCalls } = checkTestTargets();
   console.log(
-    `test-targets: ${checkedTargets} explicit Node test targets and ${checkedWorkflowCalls} workflow npm script calls exist`,
+    `test-targets: ${checkedTargets} explicit Node test targets, ${checkedWorkflowCalls} workflow npm script calls, and ${checkedDocCalls} normative doc npm script calls exist`,
   );
 }

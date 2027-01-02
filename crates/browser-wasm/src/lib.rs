@@ -1,4 +1,5 @@
 //! JSON boundary for the local Workers adapter. Evidence constructors stay private.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 use mikaki_auth::Ceremony;
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
