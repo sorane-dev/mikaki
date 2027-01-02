@@ -913,55 +913,25 @@ async fn authorize_route(
         policy.request_target_bytes(),
         policy.parameter_count(),
     ) else {
-        return worker::Response::builder()
-            .with_status(400)
-            .with_header("Cache-Control", "no-store")?
-            .from_json(&TokenEndpointErrorBody {
-                error: "invalid_request".into(),
-            });
+        return oauth_error_response("invalid_request", 400, false);
     };
     let parameters = &parsed.values;
     let Some(client_id) = parameters.get("client_id") else {
-        return worker::Response::builder()
-            .with_status(400)
-            .with_header("Cache-Control", "no-store")?
-            .from_json(&TokenEndpointErrorBody {
-                error: "invalid_request".into(),
-            });
+        return oauth_error_response("invalid_request", 400, false);
     };
     if parsed.duplicates.contains("client_id") || parsed.duplicates.contains("redirect_uri") {
-        return worker::Response::builder()
-            .with_status(400)
-            .with_header("Cache-Control", "no-store")?
-            .from_json(&TokenEndpointErrorBody {
-                error: "invalid_request".into(),
-            });
+        return oauth_error_response("invalid_request", 400, false);
     }
     let Some(redirect_uri) = parameters.get("redirect_uri") else {
-        return worker::Response::builder()
-            .with_status(400)
-            .with_header("Cache-Control", "no-store")?
-            .from_json(&TokenEndpointErrorBody {
-                error: "invalid_request".into(),
-            });
+        return oauth_error_response("invalid_request", 400, false);
     };
     if client_id.is_empty() || client_id.len() > 128 || redirect_uri.len() > 2048 {
-        return worker::Response::builder()
-            .with_status(400)
-            .with_header("Cache-Control", "no-store")?
-            .from_json(&TokenEndpointErrorBody {
-                error: "invalid_request".into(),
-            });
+        return oauth_error_response("invalid_request", 400, false);
     }
     let loopback_template = loopback_redirect_template(redirect_uri);
     let registered_redirect_uri = loopback_template.as_deref().unwrap_or(redirect_uri);
     if redirect_uri.starts_with("http:") && loopback_template.is_none() {
-        return worker::Response::builder()
-            .with_status(400)
-            .with_header("Cache-Control", "no-store")?
-            .from_json(&TokenEndpointErrorBody {
-                error: "invalid_request".into(),
-            });
+        return oauth_error_response("invalid_request", 400, false);
     }
 
     let issuer = context
@@ -2093,13 +2063,9 @@ async fn userinfo_route_inner(
         })
     });
     let token_hash = URL_SAFE_NO_PAD.encode(Sha256::digest(token.as_bytes()));
-    let now_ms = js_sys::Date::now();
-    if !now_ms.is_finite() || now_ms < 0.0 {
-        return Err(worker::Error::RustError("server_error".into()));
-    }
-    let now = (now_ms / 1000.0).floor() as i64;
+    let now = now_seconds().ok_or_else(|| worker::Error::RustError("server_error".into()))?;
     let db = context.env.d1("DB")?;
-    if requested_dpop {
+    let sub = if requested_dpop {
         let invalid_proof = || {
             worker::Response::builder()
                 .with_status(401)
@@ -2165,21 +2131,16 @@ async fn userinfo_route_inner(
                 access_token: &token,
                 thumbprint: &jkt,
             },
-            now as u64,
+            now,
         )
         .await
         else {
             return invalid_proof();
         };
-        if require_nonce
+        if let Some(nonce) = challenge.as_deref()
             && !dpop::accepts_nonce(&db, dpop::NonceScope::ResourceServer, proof.nonce()).await?
         {
-            return dpop_nonce_error_response(
-                challenge
-                    .as_deref()
-                    .expect("required nonce has a challenge"),
-                true,
-            );
+            return dpop_nonce_error_response(nonce, true);
         }
         let mut receipt = [0u8; 32];
         mikaki_oidc::CryptographicRandom::fill(&mut WorkersCryptoRandom, &mut receipt)
@@ -2195,45 +2156,28 @@ async fn userinfo_route_inner(
         else {
             return invalid_proof();
         };
-        if let Some(response) =
-            identity::age_request::userinfo(&context.env, &db, &token_hash, &sub, accept_jwt)
-                .await?
-        {
-            return Ok(response);
-        }
-        let name = userinfo_name(&context.env, &db, &token_hash).await?;
-        let document = identity::userinfo(&context.env, &db, &token_hash).await?;
-        let email = userinfo_profile_email(&context.env, &db, &token_hash).await?;
-        return worker::Response::builder()
-            .with_header("Cache-Control", "no-store")?
-            .with_header("Pragma", "no-cache")?
-            .from_json(&UserInfoResponse {
-                sub,
-                name,
-                email_verified: email.as_ref().map(|_| true),
-                email,
-                mikaki_linked_document: document,
-            });
-    }
-    let subject = db
-        .prepare(
-            "SELECT v.sub FROM token_issue ti \
-             JOIN authorization_code ac ON ac.code_hash=ti.code_hash \
-             JOIN valid_client_session v ON v.client_id=ac.client_id AND v.sid=ac.sid \
-             WHERE ti.access_hash=?1 AND ti.revoked=0 AND ti.access_expires_at>?2 AND ti.dpop_jkt IS NULL",
-        )
-        .bind(&[
-            wasm_bindgen::JsValue::from_str(&token_hash),
-            wasm_bindgen::JsValue::from_f64(now as f64),
-        ])?
-        .first::<UserInfoRow>(None)
-        .await?;
-    let Some(subject) = subject else {
-        return unauthorized();
+        sub
+    } else {
+        let subject = db
+            .prepare(
+                "SELECT v.sub FROM token_issue ti \
+                 JOIN authorization_code ac ON ac.code_hash=ti.code_hash \
+                 JOIN valid_client_session v ON v.client_id=ac.client_id AND v.sid=ac.sid \
+                 WHERE ti.access_hash=?1 AND ti.revoked=0 AND ti.access_expires_at>?2 AND ti.dpop_jkt IS NULL",
+            )
+            .bind(&[
+                wasm_bindgen::JsValue::from_str(&token_hash),
+                wasm_bindgen::JsValue::from_f64(now as f64),
+            ])?
+            .first::<UserInfoRow>(None)
+            .await?;
+        let Some(subject) = subject else {
+            return unauthorized();
+        };
+        subject.sub
     };
     if let Some(response) =
-        identity::age_request::userinfo(&context.env, &db, &token_hash, &subject.sub, accept_jwt)
-            .await?
+        identity::age_request::userinfo(&context.env, &db, &token_hash, &sub, accept_jwt).await?
     {
         return Ok(response);
     }
@@ -2244,7 +2188,7 @@ async fn userinfo_route_inner(
         .with_header("Cache-Control", "no-store")?
         .with_header("Pragma", "no-cache")?
         .from_json(&UserInfoResponse {
-            sub: subject.sub,
+            sub,
             name,
             email_verified: email.as_ref().map(|_| true),
             email,
