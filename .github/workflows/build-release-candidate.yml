@@ -104,11 +104,14 @@ jobs:
           "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/worker-crypto.cdx.json --input-version v1_7 --fail-on-errors
           "$RUNNER_TEMP/cyclonedx" validate --input-file artifacts/supply-chain/userinfo-claim-crypto.cdx.json --input-version v1_7 --fail-on-errors
       - name: Archive the built Worker
+        env:
+          GITHUB_SHA: ${{ github.sha }}
         run: |
           tar -C crates/worker/build -czf artifacts/mikaki-worker.tar.gz index.js index_bg.wasm package.json worker/shim.mjs worker/service.mjs
           tar -C crates/userinfo-claim-worker/build -czf artifacts/mikaki-userinfo-claim-worker.tar.gz index.js index_bg.wasm package.json worker/shim.mjs
           tar -C artifacts/checkpoint -czf artifacts/mikaki-work-checkpoint.tar.gz worker/checkpoint.mjs
           COPYFILE_DISABLE=1 tar --format=ustar -C . -czf artifacts/mikaki-docs-rp.tar.gz artifacts/docs-promotion apps/mikaki-docs/dist
+          node scripts/prepare-docs-release.ts verify-archive artifacts/mikaki-docs-rp.tar.gz
       - name: Bind release bytes and migrations to the clean source revision
         run: |
           npm run release:inventory -- --profile "$RELEASE_PROFILE"
