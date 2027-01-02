@@ -18,14 +18,14 @@ base64.workspace = true
 serde.workspace = true
 url.workspace = true
 serde_json.workspace = true
-zeroize = "=1.9.2"
+zeroize.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 futures-util.workspace = true
-js-sys = "=0.3.109"
-wasm-bindgen-futures = "=0.4.82"
+js-sys.workspace = true
+wasm-bindgen-futures.workspace = true
 wasm-bindgen.workspace = true
-worker = "=0.9.0"
+worker.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
