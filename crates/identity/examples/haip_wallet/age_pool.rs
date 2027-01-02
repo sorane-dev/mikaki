@@ -190,32 +190,22 @@ pub(super) fn run(first: Value, input: &mut impl BufRead) -> Result<(), Error> {
                     .filter(|a| a.len() == if batch { budget.size } else { 1 })
                     .ok_or("invalid count")?;
                 let mut incoming = Vec::new();
+                let receipt_ctx = ReceiptContext {
+                    format,
+                    issuer_key: &issuer_key,
+                    kid: issuer_kid,
+                    issuer,
+                    trust: &credential_trust,
+                };
                 for (i, entry) in entries.iter().enumerate() {
                     if entry.as_object().is_none_or(|o| o.len() != 1) {
                         return Err("invalid entry".into());
                     }
                     let key = &holders[if batch { i } else { slot }];
                     let credential = Zeroizing::new(field(entry, "credential")?.to_owned());
-                    validate_receipt(
-                        &credential,
-                        format,
-                        &issuer_key,
-                        issuer_kid,
-                        &key.public()?,
-                        issuer,
-                        &credential_trust,
-                        at,
-                    )?;
-                    exact_age_values(
-                        &credential,
-                        format,
-                        &issuer_key,
-                        issuer_kid,
-                        &key.public()?,
-                        issuer,
-                        &profile,
-                        at,
-                    )?;
+                    let holder_public = key.public()?;
+                    validate_receipt(&credential, &holder_public, &receipt_ctx, at)?;
+                    exact_age_values(&credential, &holder_public, &receipt_ctx, &profile, at)?;
                     incoming.push(credential);
                 }
                 if batch {
@@ -263,16 +253,15 @@ pub(super) fn run(first: Value, input: &mut impl BufRead) -> Result<(), Error> {
                         &format!("{issuer}/types/linked-document"),
                         at,
                     )?;
-                    let expiry = validate_receipt(
-                        credential,
+                    let receipt_ctx = ReceiptContext {
                         format,
-                        &issuer_key,
-                        issuer_kid,
-                        &holders[index].public()?,
+                        issuer_key: &issuer_key,
+                        kid: issuer_kid,
                         issuer,
-                        &credential_trust,
-                        at,
-                    )?;
+                        trust: &credential_trust,
+                    };
+                    let expiry =
+                        validate_receipt(credential, &holders[index].public()?, &receipt_ctx, at)?;
                     if request.format() != format || request.response_encryption().is_none() {
                         return Err("invalid profile".into());
                     }
@@ -311,21 +300,17 @@ pub(super) fn run(first: Value, input: &mut impl BufRead) -> Result<(), Error> {
     }
     Err("fixture command bound exceeded".into())
 }
-#[allow(clippy::too_many_arguments)]
 fn exact_age_values(
     credential: &str,
-    format: &str,
-    issuer_key: &PublicJwk,
-    kid: &str,
     holder: &PublicJwk,
-    issuer: &str,
+    ctx: &ReceiptContext<'_>,
     profile: &ClaimProfile,
     at: u64,
 ) -> Result<(), Error> {
-    let values = if format == "dc+sd-jwt" {
-        issuance::verify_receipt(credential, issuer_key, kid, holder, issuer, at)?
+    let values = if ctx.format == "dc+sd-jwt" {
+        issuance::verify_receipt(credential, ctx.issuer_key, ctx.kid, holder, ctx.issuer, at)?
     } else {
-        mdoc::verify_receipt(credential, issuer_key, holder, at)?.values
+        mdoc::verify_receipt(credential, ctx.issuer_key, holder, at)?.values
     };
     let expected: Vec<String> = serde_json::from_str(&profile.to_json())?;
     let names: Vec<_> = values

@@ -16,19 +16,31 @@ pub struct VerifiedCredential {
     expires: u64,
     vct: Option<String>,
 }
+/// Inputs required to verify an issued credential before it enters inventory selection.
+pub struct CredentialVerificationInput<'a> {
+    pub credential: String,
+    pub format: &'a str,
+    pub issuer_key: PublicJwk,
+    pub holder: PublicJwk,
+    pub issuer: &'a str,
+    pub kid: &'a str,
+    pub trust: CredentialTrust,
+    pub now: u64,
+}
+
 impl VerifiedCredential {
     // Verify the receipt against independent holder, issuer and trust inputs before storage.
-    #[allow(clippy::too_many_arguments)]
-    pub fn verify(
-        credential: String,
-        format: &str,
-        issuer_key: PublicJwk,
-        holder: PublicJwk,
-        issuer: &str,
-        kid: &str,
-        trust: CredentialTrust,
-        now: u64,
-    ) -> Result<Self, String> {
+    pub fn verify(input: CredentialVerificationInput<'_>) -> Result<Self, String> {
+        let CredentialVerificationInput {
+            credential,
+            format,
+            issuer_key,
+            holder,
+            issuer,
+            kid,
+            trust,
+            now,
+        } = input;
         let credential = Zeroizing::new(credential);
         trust.validate(now)?;
         let (expires, vct) = match format {

@@ -584,17 +584,17 @@ pub(super) async fn credential(
     for salt in &mut salts {
         WorkersCryptoRandom.fill(salt).map_err(|_| server_error())?;
     }
-    let (credential, end) = profile::issue(
-        &key,
-        &kid,
-        &iss,
-        &holder,
-        &verified,
-        time,
-        row.expires_at.min(row.evidence_until).min(attestation_end),
-        &salts,
-        trust.as_ref(),
-    )
+    let (credential, end) = profile::issue(profile::PassportIssueRequest {
+        key: &key,
+        kid: &kid,
+        issuer: &iss,
+        holder: &holder,
+        document: &verified,
+        now: time,
+        deadline: row.expires_at.min(row.evidence_until).min(attestation_end),
+        salts: &salts,
+        trust: trust.as_ref(),
+    })
     .map_err(|_| server_error())?;
     let credential = Zeroizing::new(credential);
     let payload = json!({"credentials":[{"credential":&*credential}]});
