@@ -239,6 +239,8 @@ DROP TABLE IF EXISTS work_source_audit;
 DROP TABLE IF EXISTS work_target_claim;
 DROP TABLE IF EXISTS work_transition_guard;
 DROP TABLE IF EXISTS agent_attribute_proposal;
+DROP TRIGGER IF EXISTS owner_login_transaction_capacity;
+DROP TABLE IF EXISTS owner_login_transaction;
 DROP TABLE IF EXISTS agent_oauth_request;
 DROP TABLE IF EXISTS agent_proposal;
 DROP TABLE IF EXISTS messaging_channel;

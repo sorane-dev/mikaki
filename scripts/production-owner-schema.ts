@@ -55,7 +55,7 @@ export const OWNER_MIGRATIONS = [
   },
   {
     name: '0013_retire_work_messaging_agent.sql',
-    sha256: '74a68eccd39fd1855127c6cfbf6f342d73b45e963665f4276ee2263506351806',
+    sha256: '6178228b7d401b39295c770f0f9ada43b58be7272935610ff800e0f797b1a9e4',
   },
 ] as const;
 

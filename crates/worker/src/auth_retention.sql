@@ -6,7 +6,6 @@ DELETE FROM client_auth_use WHERE accepted_by IN (SELECT accepted_by FROM client
 DELETE FROM registration_transaction WHERE tx_id IN (SELECT tx_id FROM registration_transaction WHERE expires_at<unixepoch()-86400 ORDER BY expires_at LIMIT 1000);
 DELETE FROM login_transaction WHERE tx_id IN (SELECT tx_id FROM login_transaction WHERE expires_at<unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM registration_transaction r WHERE r.tx_id=login_transaction.tx_id) ORDER BY expires_at LIMIT 1000);
 DELETE FROM web_login_transaction WHERE tx_id IN (SELECT tx_id FROM web_login_transaction WHERE expires_at<unixepoch()-86400 ORDER BY expires_at LIMIT 1000);
-DELETE FROM owner_login_transaction WHERE tx_id IN (SELECT tx_id FROM owner_login_transaction WHERE expires_at<unixepoch()-86400 ORDER BY expires_at LIMIT 1000);
 DELETE FROM admin_invitation_transaction WHERE rowid IN (SELECT rowid FROM admin_invitation_transaction WHERE expires_at<unixepoch()-86400 ORDER BY expires_at LIMIT 1000);
 DELETE FROM logout_transaction WHERE csrf_hash IN (SELECT csrf_hash FROM logout_transaction WHERE expires_at<unixepoch()-86400 ORDER BY expires_at LIMIT 1000);
 DELETE FROM logout_delivery WHERE rowid IN (SELECT d.rowid FROM logout_delivery d JOIN sso_logout_event e ON e.event_id=d.event_id WHERE e.deadline<unixepoch()-7776000 ORDER BY e.deadline LIMIT 1000);
