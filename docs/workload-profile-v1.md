@@ -13,8 +13,8 @@ This narrows [ADR 0016](adr/0016-personal-context-and-workload-delegation.md) an
 
 | Concern | Authority |
 | --- | --- |
-| Request, grant, run, candidate and exact approval | Portable [mikaki-auth::work](../crates/auth/src/work/mod.rs), under [ADR 0009](adr/0009-rust-oidc-and-worker-stack.md). |
-| Durable transitions, current owner/source state and audit | [Rust WorkStore](../crates/worker/src/work_store/mod.rs), locally qualified on main's fresh schema with an opt-in additive profile. |
+| Request, grant, run, candidate and exact approval | Portable mikaki-auth::work (`crates/auth/src/work/mod.rs`, retired), under [ADR 0009](adr/0009-rust-oidc-and-worker-stack.md). |
+| Durable transitions, current owner/source state and audit | Rust WorkStore (`crates/worker/src/work_store/mod.rs`, retired), locally qualified on main's fresh schema with an opt-in additive profile. |
 | Checkpoint and external-effect admission | Locally qualified [independent checkpoint](work-authority-checkpoint.md) and [initial-effect adapters](work-artifacts-effect-gate.md); remote provisioning and productive release remain gated. Preserve [ADR 0015](adr/0015-service-data-ownership.md); downstream services receive bounded capabilities. |
 | Frontend | [Work-request UI contract](work-request-ui.md); display durable confirmed state and bind each confirmation to the reviewed operation. |
 
@@ -26,9 +26,9 @@ The profile is `mikaki-managed-work-v1`. Workload proposal submission uses `repo
 
 Requests bind owner epoch, policy/request revision, selected disclosure, recipient, task repository, upstream target/ref/head, operations and deadline. Runs additionally bind issuer revision, client, logical workload, instance, grant and proof key. Approvals bind the exact candidate and target to current owner authority. Relevant changes require fresh authorization at commitment. Unknown dispatched effects preserve identity; reconciliation cannot create another dispatch.
 
-[Source rules](../crates/auth/src/work/sources.rs) validate selected membership, versions, access receipts and actual content digests. `crates/auth/src/work/disclosure.rs` (retired under [ADR 0019](adr/0019-bounded-delegation-core.md)) distinguished selected snapshot contents from reachable code history. Storage/Git adapters must independently establish these facts.
+Source rules (`crates/auth/src/work/sources.rs`, retired) validate selected membership, versions, access receipts and actual content digests. `crates/auth/src/work/disclosure.rs` (retired under [ADR 0019](adr/0019-bounded-delegation-core.md)) distinguished selected snapshot contents from reachable code history. Storage/Git adapters must independently establish these facts.
 
-[Credential custody](../crates/auth/src/work/credentials.rs) binds an attempt to preparation, role, purpose and expected repository. Initial/upload purposes use write scope; readback uses read scope. Secret envelopes authenticate the attempt, observed repository/token/expiry and wrapping-key generation. These rules do not issue/revoke a provider token or prove Git refusal.
+Credential custody (`crates/auth/src/work/credentials.rs`, retired) binds an attempt to preparation, role, purpose and expected repository. Initial/upload purposes use write scope; readback uses read scope. Secret envelopes authenticate the attempt, observed repository/token/expiry and wrapping-key generation. These rules do not issue/revoke a provider token or prove Git refusal.
 
 Closed request input and versioned authority-record codecs remain separate from private domain state. Restoring immutable JSON cannot restore live permission. Storage must repeat current guards and audit atomically on primary records.
 

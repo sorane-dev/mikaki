@@ -13,6 +13,7 @@ const SECRET_ROTATION: &str = "0009_client_secret_rotation.sql";
 const VERIFIED_EMAIL: &str = "0010_verified_email.sql";
 const ACCESS_BINDING: &str = "0011_access_email_bindings.sql";
 const ACCESS_SCOPE: &str = "0012_access_email_scope.sql";
+const RETIRE_WORK_MESSAGING_AGENT: &str = "0013_retire_work_messaging_agent.sql";
 
 pub fn ready(ledger: &str, compiled_latest: &str) -> bool {
     match compiled_latest {
@@ -76,9 +77,15 @@ pub fn ready(ledger: &str, compiled_latest: &str) -> bool {
             ledger == previous || ledger == format!("{previous},{ACCESS_SCOPE}")
         }
         ACCESS_SCOPE => {
+            let previous = format!(
+                "{BASELINE},{WRAPPERS},{WAITLIST},{AGE_REQUESTS},{LOGIN_REVIEW},{LOGIN_WRAP},{PASSPORT},{DBSC},{SECRET_ROTATION},{VERIFIED_EMAIL},{ACCESS_BINDING},{ACCESS_SCOPE}"
+            );
+            ledger == previous || ledger == format!("{previous},{RETIRE_WORK_MESSAGING_AGENT}")
+        }
+        RETIRE_WORK_MESSAGING_AGENT => {
             ledger
                 == format!(
-                    "{BASELINE},{WRAPPERS},{WAITLIST},{AGE_REQUESTS},{LOGIN_REVIEW},{LOGIN_WRAP},{PASSPORT},{DBSC},{SECRET_ROTATION},{VERIFIED_EMAIL},{ACCESS_BINDING},{ACCESS_SCOPE}"
+                    "{BASELINE},{WRAPPERS},{WAITLIST},{AGE_REQUESTS},{LOGIN_REVIEW},{LOGIN_WRAP},{PASSPORT},{DBSC},{SECRET_ROTATION},{VERIFIED_EMAIL},{ACCESS_BINDING},{ACCESS_SCOPE},{RETIRE_WORK_MESSAGING_AGENT}"
                 )
         }
         _ => false,
@@ -310,6 +317,31 @@ mod dbsc_tests {
         ] {
             assert!(!ready(&invalid, PASSPORT));
             assert!(!ready(&invalid, DBSC));
+        }
+    }
+}
+
+#[cfg(test)]
+mod retire_tests {
+    use super::*;
+    #[test]
+    fn retirement_upgrade_bridges_only_the_complete_previous_chain() {
+        let previous = format!(
+            "{BASELINE},{WRAPPERS},{WAITLIST},{AGE_REQUESTS},{LOGIN_REVIEW},{LOGIN_WRAP},{PASSPORT},{DBSC},{SECRET_ROTATION},{VERIFIED_EMAIL},{ACCESS_BINDING},{ACCESS_SCOPE}"
+        );
+        let upgraded = format!("{previous},{RETIRE_WORK_MESSAGING_AGENT}");
+        assert!(ready(&previous, ACCESS_SCOPE));
+        assert!(ready(&upgraded, ACCESS_SCOPE));
+        assert!(ready(&upgraded, RETIRE_WORK_MESSAGING_AGENT));
+        assert!(!ready(&previous, RETIRE_WORK_MESSAGING_AGENT));
+        assert!(!ready(&upgraded, VERIFIED_EMAIL));
+        for invalid in [
+            format!("{upgraded},{RETIRE_WORK_MESSAGING_AGENT}"),
+            format!("{BASELINE},{WRAPPERS},{RETIRE_WORK_MESSAGING_AGENT}"),
+            format!("{previous},0013_unknown.sql"),
+        ] {
+            assert!(!ready(&invalid, ACCESS_SCOPE));
+            assert!(!ready(&invalid, RETIRE_WORK_MESSAGING_AGENT));
         }
     }
 }

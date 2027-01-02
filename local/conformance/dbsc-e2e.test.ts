@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createTestHarness } from 'wrangler';
@@ -11,7 +10,6 @@ import { activateWorkerPolicy } from '../../scripts/worker-policy-store.ts';
 import { issueBootstrapInvite } from '../../scripts/enrollment-store.ts';
 import { journeyServer } from './support/journey-server.ts';
 import { journeyRp } from './support/journey-rp.ts';
-import { applyWorkMigrations } from './support/work-migrations.ts';
 
 for (const persistent of [false, true])
   test(
@@ -51,7 +49,6 @@ for (const persistent of [false, true])
           Buffer.from(rpJwk.y!, 'base64url'),
         ]);
         const root = new URL('../..', import.meta.url).pathname;
-        const authority = 'dbsc-journey';
         const base = JSON.parse(await readFile(join(root, 'crates/worker/wrangler.jsonc'), 'utf8'));
         base.assets.directory = join(root, 'assets');
         const config = {
@@ -61,40 +58,19 @@ for (const persistent of [false, true])
             ...db,
             migrations_dir: join(root, 'crates/worker/migrations'),
           })),
-          services: [
-            {
-              binding: 'WORK_AUTHORITY_CHECKPOINT',
-              service: 'dbsc-checkpoint',
-              entrypoint: 'WorkCheckpointService',
-            },
-          ],
+          services: [],
           vars: { ...base.vars, MIKAKI_ISSUER: issuer },
           queues: { ...base.queues, consumers: [] },
           triggers: { crons: [] },
         };
         harness = createTestHarness({
           root,
-          workers: [
-            { config, secrets: { OP_PRIVATE_JWK: JSON.stringify(privateJwk) } },
-            {
-              config: {
-                name: 'dbsc-checkpoint',
-                main: join(root, 'crates/work-checkpoint-worker/worker.ts'),
-                compatibility_date: '2026-10-08',
-                vars: { WORK_AUTHORITY_ID: authority },
-                durable_objects: {
-                  bindings: [{ name: 'CHECKPOINTS', class_name: 'WorkCheckpoint' }],
-                },
-                migrations: [{ tag: 'dbsc-v1', new_sqlite_classes: ['WorkCheckpoint'] }],
-              },
-            },
-          ],
+          workers: [{ config, secrets: { OP_PRIVATE_JWK: JSON.stringify(privateJwk) } }],
         });
         await harness.listen();
         const worker = harness.getWorker('mikaki-op-worker');
         await worker.applyD1Migrations('DB');
         const { DB } = await worker.getEnv();
-        await applyWorkMigrations(DB, 14);
         const policy = JSON.parse(
           await readFile(new URL('../generated/worker-policy.json', import.meta.url), 'utf8'),
         );
@@ -116,13 +92,6 @@ for (const persistent of [false, true])
           ),
         ]);
         const { invitation } = await issueBootstrapInvite(DB, 'test', 'Disposable DBSC owner');
-        const { CHECKPOINTS } = await harness.getWorker('dbsc-checkpoint').getEnv();
-        const checkpoint = CHECKPOINTS.getByName(authority);
-        const initial = { authority, epoch: 'a'.repeat(64), sequence: 0, tip: 'b'.repeat(64) };
-        await checkpoint.bootstrap(initial, 1);
-        await DB.prepare('INSERT INTO work_authority_checkpoint VALUES(1,?,?,?,?)')
-          .bind(initial.authority, initial.epoch, initial.sequence, initial.tip)
-          .run();
         const rp = await journeyRp(
           issuer,
           rpOrigin,
@@ -202,28 +171,6 @@ for (const persistent of [false, true])
         await expect(
           page.getByRole('heading', { name: 'Registration complete', exact: true }),
         ).toBeVisible();
-        // Simulate a committed D1 transaction whose checkpoint publication was
-        // lost before the next real login. No business statement is replayed.
-        const beforeLogin = await checkpoint.status(1);
-        const pendingLogin = await checkpoint.begin(beforeLogin.checkpoint, randomUUID(), 1);
-        await DB.batch([
-          DB.prepare(
-            'UPDATE work_authority_checkpoint SET sequence=?,tip=? WHERE id=1 AND authority=? AND epoch=? AND sequence=? AND tip=?',
-          ).bind(
-            pendingLogin.next.sequence,
-            pendingLogin.next.tip,
-            pendingLogin.previous.authority,
-            pendingLogin.previous.epoch,
-            pendingLogin.previous.sequence,
-            pendingLogin.previous.tip,
-          ),
-          DB.prepare(
-            'INSERT INTO work_transition_guard(guard_id,passed) VALUES(?,CASE WHEN changes()=1 THEN 1 ELSE 0 END)',
-          ).bind('dbsc-pending-login'),
-          DB.prepare('DELETE FROM work_transition_guard WHERE guard_id=?').bind(
-            'dbsc-pending-login',
-          ),
-        ]);
         await page.goto(rpOrigin);
         await page.getByRole('link', { name: 'Sign in', exact: true }).click();
         await page.getByRole('button', { name: 'Continue this connection', exact: true }).click();
@@ -347,32 +294,7 @@ for (const persistent of [false, true])
           },
         });
         assert.equal(invalid.status, 400, 'wrong signing key is rejected');
-        // Exercise the same guard that protects production sessions before using
-        // a checkpointed fixture transaction to model revocation.
-        await assert.rejects(
-          DB.prepare('UPDATE sso_session SET revoked=1 WHERE sso_id=?').bind(row.sso_id).run(),
-        );
-        const state = await checkpoint.status(1);
-        const permit = await checkpoint.begin(state.checkpoint, randomUUID(), 1);
-        await DB.batch([
-          DB.prepare(
-            'UPDATE work_authority_checkpoint SET sequence=?,tip=? WHERE id=1 AND authority=? AND epoch=? AND sequence=? AND tip=?',
-          ).bind(
-            permit.next.sequence,
-            permit.next.tip,
-            permit.previous.authority,
-            permit.previous.epoch,
-            permit.previous.sequence,
-            permit.previous.tip,
-          ),
-          DB.prepare('INSERT INTO work_authority_frame VALUES(1,?,?,1)').bind(
-            permit.next.sequence,
-            permit.next.tip,
-          ),
-          DB.prepare('UPDATE sso_session SET revoked=1 WHERE sso_id=?').bind(row.sso_id),
-          DB.prepare('DELETE FROM work_authority_frame WHERE id=1'),
-        ]);
-        await checkpoint.commit(permit, permit.next, 1);
+        await DB.prepare('UPDATE sso_session SET revoked=1 WHERE sso_id=?').bind(row.sso_id).run();
         const revoked = await worker.fetch(`${issuer}/dbsc/refresh`, {
           method: 'POST',
           headers: { 'Sec-Secure-Session-Id': `"${row.session_id}"` },

@@ -67,11 +67,6 @@ jobs:
           npm run test:oidc-conformance-policy
           npm run test:haip-conformance-policy
           npm run test:webauthn-fuzz
-          node --test scripts/audit-email-bridge-schema.test.mjs
-          npm run test:work-authority-packet
-          npm run test:work-authority-allocation
-          npm run test:work-authority-deployment
-          node --test scripts/work-authority-completion.test.ts
           node scripts/check-upstream-pins.ts
           npm run test:worker-budgets
           node --test scripts/publish-metrics.test.mjs
@@ -86,7 +81,6 @@ jobs:
           npm run check:test-targets
           npm run test:test-targets
           npm run check:service-authority
-          npm run check:work-checkpoint
           npm run check:i18n
           npm run check:docs
           npm run build:docs
@@ -241,18 +235,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  work-authority:
-    uses: ./.github/workflows/verify-work.yml
-    with:
-      suite: authority
-
   verify:
     needs:
       [
         core,
         worker-contracts,
         worker-browser,
-        work-authority,
         security-checks,
       ]
     if: always()
@@ -292,12 +280,6 @@ jobs:
           artifact-ids: ${{ needs.worker-browser.outputs.artifact_id }}
           merge-multiple: true
           path: artifacts/
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ always() && needs.work-authority.outputs.artifact_id != '' }}
-        with:
-          artifact-ids: ${{ needs.work-authority.outputs.artifact_id }}
-          merge-multiple: true
-          path: artifacts/
       - name: Require every verification lane to succeed
         if: always()
         env:
@@ -306,7 +288,7 @@ jobs:
           node --input-type=module - <<'JS'
           import assert from 'node:assert/strict';
           const results = JSON.parse(process.env.RESULTS);
-          assert.deepEqual(Object.keys(results).sort(), ['core', 'security-checks', 'work-authority', 'worker-browser', 'worker-contracts']);
+          assert.deepEqual(Object.keys(results).sort(), ['core', 'security-checks', 'worker-browser', 'worker-contracts']);
           for (const [name, job] of Object.entries(results)) {
             assert.equal(job.result, 'success', `${name}: ${job.result}`);
           }
@@ -578,7 +560,6 @@ jobs:
       OP_PRIVATE_JWK: ${{ secrets.OP_PRIVATE_JWK }}
       MIKAKI_READY_TOKEN: ${{ secrets.MIKAKI_READY_TOKEN }}
       WAITLIST_MAIL_KEY: ${{ secrets.WAITLIST_MAIL_KEY }}
-      WORK_CREDENTIAL_KEY_V1: ${{ secrets.WORK_CREDENTIAL_KEY_V1 }}
       IDENTITY_ISSUER_JWK: ${{ secrets.IDENTITY_ISSUER_JWK }}
       IDENTITY_TRUSTED_KEYS: ${{ secrets.IDENTITY_TRUSTED_KEYS }}
       IDENTITY_ATTESTER_SIGNING: ${{ secrets.IDENTITY_ATTESTER_SIGNING }}

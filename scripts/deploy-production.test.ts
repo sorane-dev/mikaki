@@ -5,13 +5,9 @@ import test from 'node:test';
 import {
   assertWaitlistMailKey,
   checkBindings,
-  checkCheckpointExposure,
-  inspectExistingCheckpoint,
   productionRuntimeSecrets,
   sourceIsCurrent,
 } from './deploy-production.ts';
-import { InventoryError } from './production-worker-inventory.ts';
-import { productionWorkPacketDigest } from './production-work-packet.ts';
 import { identityTestTrust, productionIdentityTestProfile } from './identity-test-profile.ts';
 
 function legacyIdentityConfig() {
@@ -58,59 +54,9 @@ function runtimeSecretsFixture() {
     IDENTITY_ISSUER_JWK: makeKey(),
     MIKAKI_READY_TOKEN: 'synthetic readiness token',
     WAITLIST_MAIL_KEY: Buffer.alloc(32, 1).toString('base64url'),
-    WORK_CREDENTIAL_KEY_V1: Buffer.alloc(32, 7).toString('base64url'),
     UNREVIEWED_SECRET: 'never include this value',
   };
 }
-
-test('existing checkpoint rollout requires explicit private subdomain and preview state', () => {
-  checkCheckpointExposure({ enabled: false, previews_enabled: false });
-  for (const value of [
-    undefined,
-    null,
-    {},
-    { enabled: false },
-    { enabled: true, previews_enabled: false },
-    { enabled: false, previews_enabled: true },
-    { enabled: 'false', previews_enabled: false },
-  ])
-    assert.throws(() => checkCheckpointExposure(value), /disabled/);
-});
-
-test('private production checkpoint config pins scope and verifies its concrete SQLite namespace', () => {
-  const config = JSON.parse(
-    readFileSync('crates/work-checkpoint-worker/wrangler.production.jsonc', 'utf8'),
-  );
-  assert.equal(config.workers_dev, false);
-  assert.equal(config.preview_urls, false);
-  assert.equal(config.vars.WORK_BOOTSTRAP_PACKET_SHA256, productionWorkPacketDigest());
-  assert.deepEqual(config.migrations, [
-    { tag: 'production-checkpoint-v1', new_sqlite_classes: ['WorkCheckpoint'] },
-  ]);
-  const version = {
-    resources: {
-      script_runtime: { compatibility_date: config.compatibility_date },
-      bindings: [
-        ...Object.entries(config.vars).map(([name, text]) => ({ name, type: 'plain_text', text })),
-        {
-          name: 'CHECKPOINTS',
-          type: 'durable_object_namespace',
-          class_name: 'WorkCheckpoint',
-          namespace_id: '1'.repeat(32),
-        },
-      ],
-    },
-  };
-  checkBindings(version, config);
-  const changed = structuredClone(version);
-  Object.assign(changed.resources.bindings.at(-1)!, { namespace_id: '0'.repeat(32) });
-  assert.throws(() => checkBindings(changed, config));
-  Object.assign(changed.resources.bindings.at(-1)!, {
-    namespace_id: '1'.repeat(32),
-    class_name: 'OtherCheckpoint',
-  });
-  assert.throws(() => checkBindings(changed, config));
-});
 
 test('mail provisioning rejects malformed or noncanonical keys without exposing their value', () => {
   assertWaitlistMailKey(Buffer.alloc(32, 7).toString('base64url'));
@@ -132,37 +78,13 @@ test('mail provisioning rejects malformed or noncanonical keys without exposing 
   }
 });
 
-test('promotion preserves only reviewed runtime secrets and requires initial Work custody without leaking values', () => {
+test('promotion preserves only reviewed runtime secrets without leaking values', () => {
   const config = preparedIdentityConfig();
   const env = runtimeSecretsFixture();
   assert.deepEqual(
     Object.keys(productionRuntimeSecrets(config, env)).sort(),
     [...config.secrets.required].sort(),
   );
-  assert.equal(config.vars.WORK_COPY_EXECUTION_ENABLED, 'false');
-  assert.equal(config.vars.WORK_CREDENTIAL_KEY_ADMIN_ENABLED, 'true');
-  for (const value of [
-    undefined,
-    '',
-    Buffer.alloc(31).toString('base64url'),
-    Buffer.alloc(32).toString('base64'),
-    'do-not-print-this-secret',
-  ]) {
-    assert.throws(
-      () => productionRuntimeSecrets(config, { ...env, WORK_CREDENTIAL_KEY_V1: value }),
-      (error: unknown) =>
-        error instanceof Error && (value === '' || !error.message.includes(String(value))),
-    );
-  }
-  for (const floor of [undefined, '0', '2'])
-    assert.throws(
-      () =>
-        productionRuntimeSecrets(
-          { ...config, vars: { ...config.vars, WORK_CREDENTIAL_KEY_FLOOR: floor } },
-          env,
-        ),
-      /floor 1/,
-    );
   assert.throws(
     () =>
       productionRuntimeSecrets(
@@ -176,15 +98,11 @@ test('promotion preserves only reviewed runtime secrets and requires initial Wor
       productionRuntimeSecrets(
         {
           ...config,
-          secrets: {
-            required: config.secrets.required.filter(
-              (name: string) => name !== 'WORK_CREDENTIAL_KEY_V1',
-            ),
-          },
+          secrets: { required: [...config.secrets.required, 'WORK_CREDENTIAL_KEY_V1'] },
         },
-        env,
+        { ...env, WORK_CREDENTIAL_KEY_V1: Buffer.alloc(32, 7).toString('base64url') },
       ),
-    /reviewed secret custody/,
+    /Unreviewed/,
   );
 });
 
@@ -477,11 +395,9 @@ test('activation requires all configured native, Vault and runtime secret bindin
     'VAULT_BLOBS',
     'FONT_ASSETS',
     'USERINFO_CLAIMS',
-    'WORK_AUTHORITY_CHECKPOINT',
     'LOGOUT_QUEUE',
     'MIKAKI_READY_TOKEN',
     'WAITLIST_MAIL_KEY',
-    'WORK_CREDENTIAL_KEY_V1',
     'IDENTITY_ISSUER_JWK',
     'IDENTITY_TRUSTED_KEYS',
     'IDENTITY_ATTESTER_SIGNING',
@@ -650,65 +566,4 @@ test('downstream production bindings exclude raw storage and preserve exact name
     },
   };
   assert.throws(() => checkBindings(version, config), /Unexpected storage binding DB/);
-});
-
-test('inspectExistingCheckpoint reads the named Worker directly and fails closed on errors', async () => {
-  const checkpointPath = '/accounts/00000000000000000000000000000000/workers/scripts/checkpoint';
-  const namespaceId = '37be6d239cd4460f92eff179f72ad792';
-  const requested: string[] = [];
-  const existing = await inspectExistingCheckpoint(async (path) => {
-    requested.push(path);
-    if (path === `${checkpointPath}/settings`) {
-      return { result: { bindings: [{ name: 'CHECKPOINTS', namespace_id: namespaceId }] } };
-    }
-    if (path === `${checkpointPath}/subdomain`) {
-      return { result: { enabled: false, previews_enabled: false } };
-    }
-    throw new Error(`Unexpected endpoint: ${path}`);
-  }, checkpointPath);
-  assert.equal(existing, namespaceId);
-  assert.deepEqual(requested, [`${checkpointPath}/settings`, `${checkpointPath}/subdomain`]);
-
-  // Only exact Cloudflare 404 code 10007 means the checkpoint Worker is absent.
-  const absent = await inspectExistingCheckpoint(async () => {
-    throw new InventoryError(
-      `Cloudflare metadata 404; codes 10007; endpoint ${checkpointPath}/settings.`,
-    );
-  }, checkpointPath);
-  assert.equal(absent, null);
-
-  for (const error of [
-    new InventoryError(
-      `Cloudflare metadata 404; codes 10000; endpoint ${checkpointPath}/settings.`,
-    ),
-    new InventoryError(
-      `Cloudflare metadata 403; codes 10000; endpoint ${checkpointPath}/settings.`,
-    ),
-    new InventoryError(`Cloudflare metadata 500; endpoint ${checkpointPath}/settings.`),
-  ]) {
-    await assert.rejects(
-      inspectExistingCheckpoint(async () => {
-        throw error;
-      }, checkpointPath),
-      error,
-    );
-  }
-
-  await assert.rejects(
-    inspectExistingCheckpoint(async (path) => {
-      if (path === `${checkpointPath}/settings`) return { result: { bindings: [] } };
-      return { result: { enabled: false, previews_enabled: false } };
-    }, checkpointPath),
-    /An existing checkpoint must retain its namespace/,
-  );
-
-  await assert.rejects(
-    inspectExistingCheckpoint(async (path) => {
-      if (path === `${checkpointPath}/settings`) {
-        return { result: { bindings: [{ name: 'CHECKPOINTS', namespace_id: namespaceId }] } };
-      }
-      return { result: { enabled: true, previews_enabled: false } };
-    }, checkpointPath),
-    /workers\.dev and preview URLs disabled/,
-  );
 });

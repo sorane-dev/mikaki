@@ -11,8 +11,6 @@ mod auth_resources;
 mod authorize;
 #[cfg(target_arch = "wasm32")]
 mod branding;
-#[cfg(any(target_arch = "wasm32", test))]
-mod checkpoint_diagnostics;
 #[cfg(target_arch = "wasm32")]
 mod dbsc;
 #[cfg(target_arch = "wasm32")]
@@ -27,11 +25,7 @@ mod native_session;
 #[cfg(any(target_arch = "wasm32", test))]
 mod native_webauthn;
 #[cfg(target_arch = "wasm32")]
-pub mod op_authority;
-#[cfg(target_arch = "wasm32")]
 mod token;
-#[cfg(target_arch = "wasm32")]
-pub mod work_store;
 #[cfg(target_arch = "wasm32")]
 use token::*;
 #[cfg(target_arch = "wasm32")]

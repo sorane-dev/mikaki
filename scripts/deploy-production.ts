@@ -16,16 +16,6 @@ import { releaseSource } from './release-inventory.ts';
 import { promotionDirectory, verifyPreparedUpload } from './prepare-release-upload.ts';
 import { BASELINE_SCHEMA_QUERY } from './production-baseline.ts';
 import { assertProductionOwnerSchema } from './production-owner-schema.ts';
-import { inspectProductionMessaging } from './production-messaging-audit.ts';
-import type { WorkLedgerRow } from './production-work-schema.ts';
-import { assertProductionWorkRolloutSchema } from './production-work-migration.ts';
-import { productionWorkPacketDigest } from './production-work-packet.ts';
-import {
-  cloudflareMetadataGet,
-  InventoryError,
-  type MetadataGet,
-} from './production-worker-inventory.ts';
-import { PRODUCTION_WORK_TARGET } from './production-work-adoption.ts';
 import {
   activateUploadedVersion,
   productionWrangler,
@@ -35,10 +25,6 @@ import {
 import { assertDedicatedIdentityKey } from './identity-issuer-key.ts';
 import { identityTestTrust, productionIdentityTestProfile } from './identity-test-profile.ts';
 import { assertIdentityHaipSecrets } from './identity-haip-profile.ts';
-import {
-  assertClosedProductionCopyGraph,
-  closedCopyDeployment,
-} from './production-work-copy-graph.ts';
 
 type Binding = Record<string, unknown>;
 type Config = {
@@ -194,52 +180,6 @@ export function sourceIsCurrent(changedPaths: string[]) {
   return changedPaths.every((path) => metrics.has(path));
 }
 
-export function checkCheckpointExposure(value: unknown) {
-  assert.ok(
-    value &&
-      typeof value === 'object' &&
-      'enabled' in value &&
-      'previews_enabled' in value &&
-      value.enabled === false &&
-      value.previews_enabled === false,
-    'Existing checkpoint must keep workers.dev and preview URLs disabled',
-  );
-}
-
-/**
- * Inspect the named checkpoint Worker directly so deployment stays fail-closed
- * even when the shared Cloudflare account has more than 100 Workers.
- */
-export async function inspectExistingCheckpoint(
-  metadataGet: MetadataGet,
-  checkpointPath: string,
-): Promise<string | null> {
-  let settings: { result: { bindings: Binding[] } };
-  try {
-    settings = (await metadataGet(checkpointPath + '/settings')) as {
-      result: { bindings: Binding[] };
-    };
-  } catch (error) {
-    if (
-      error instanceof InventoryError &&
-      /^Cloudflare metadata 404; codes (?:[0-9]+,)*10007(?:,[0-9]+)*;/.test(error.message)
-    ) {
-      return null;
-    }
-    throw error;
-  }
-  const priorNamespace = settings.result.bindings.find((binding) => binding.name === 'CHECKPOINTS')
-    ?.namespace_id as string;
-  assert.match(
-    priorNamespace,
-    /^[a-f0-9]{32}$/,
-    'An existing checkpoint must retain its namespace',
-  );
-  const exposure = (await metadataGet(checkpointPath + '/subdomain')) as { result: unknown };
-  checkCheckpointExposure(exposure.result);
-  return priorNamespace;
-}
-
 export function assertWaitlistMailKey(value: unknown): asserts value is string {
   assert.ok(
     typeof value === 'string',
@@ -268,7 +208,6 @@ export function productionRuntimeSecrets(config: Config, env: Record<string, str
     required.every((name) =>
       [
         ...base,
-        'WORK_CREDENTIAL_KEY_V1',
         'IDENTITY_ISSUER_JWK',
         'IDENTITY_TRUSTED_KEYS',
         'IDENTITY_ATTESTER_SIGNING',
@@ -279,17 +218,6 @@ export function productionRuntimeSecrets(config: Config, env: Record<string, str
   );
   const withIdentity = required.includes('IDENTITY_ISSUER_JWK');
   const identityProfile = productionIdentityTestProfile(config);
-  const withKey = required.includes('WORK_CREDENTIAL_KEY_V1');
-  assert.ok(
-    config.vars.WORK_CREDENTIAL_KEY_ADMIN_ENABLED !== 'true' || withKey,
-    'Key administration requires reviewed secret custody',
-  );
-  if (withKey)
-    assert.equal(
-      config.vars.WORK_CREDENTIAL_KEY_FLOOR,
-      '1',
-      'Initial key custody requires version floor 1',
-    );
   const secrets: Record<string, string> = {};
   for (const name of required) {
     const value = env[name];
@@ -317,40 +245,7 @@ export function productionRuntimeSecrets(config: Config, env: Record<string, str
       'Identity card trust differs from the reviewed policy',
     );
   if (identityProfile === 'operator-card-haip-age') assertIdentityHaipSecrets(secrets);
-  if (withKey) {
-    const bytes = Buffer.from(secrets.WORK_CREDENTIAL_KEY_V1!, 'base64url');
-    try {
-      assert.ok(
-        bytes.length === 32 && bytes.toString('base64url') === secrets.WORK_CREDENTIAL_KEY_V1,
-        'Work wrapping key must be 32 bytes encoded as unpadded base64url',
-      );
-    } finally {
-      bytes.fill(0);
-    }
-  }
   return secrets;
-}
-
-/** Explicit schema adoption is distinct from enabling any owner/effect capability. */
-export function productionWorkSchema(vars: Record<string, string>) {
-  assert.ok(
-    vars.WORK_SCHEMA_ENABLED === undefined || ['true', 'false'].includes(vars.WORK_SCHEMA_ENABLED),
-    'Invalid production Work schema selection',
-  );
-  const enabled = vars.WORK_SCHEMA_ENABLED === 'true';
-  assert.ok(
-    vars.WORK_SCHEMA_ADOPTION === undefined ||
-      ['true', 'false'].includes(vars.WORK_SCHEMA_ADOPTION),
-    'Invalid production Work schema adoption',
-  );
-  const adopting = vars.WORK_SCHEMA_ADOPTION === 'true';
-  assert.ok(!adopting || !enabled, 'Schema adoption must finish before Work activation');
-  for (const [name, value] of Object.entries(vars))
-    if (name.startsWith('WORK_') && name.endsWith('_ENABLED') && name !== 'WORK_SCHEMA_ENABLED') {
-      assert.ok(['true', 'false'].includes(value), 'Invalid production Work capability selection');
-      assert.ok(value !== 'true' || enabled, 'Work capabilities require the reviewed Work schema');
-    }
-  return enabled;
 }
 
 async function main() {
@@ -396,9 +291,6 @@ async function main() {
     );
   const opConfig = 'crates/worker/wrangler.production.jsonc';
   const reviewedOp = JSON.parse(readFileSync(join(root, opConfig), 'utf8')) as Config;
-  const workSchemaEnabled = productionWorkSchema(reviewedOp.vars);
-  const copyBindingsStaged = assertClosedProductionCopyGraph(reviewedOp);
-  const adopting = reviewedOp.vars.WORK_SCHEMA_ADOPTION === 'true';
   const migrations = await wrangler([
     'd1',
     'migrations',
@@ -428,98 +320,10 @@ async function main() {
   assert.equal(schemaProbe.length, 2, 'Expected ledger and schema results');
   assert.ok(schemaProbe.every((result: { success: boolean }) => result.success === true));
   const migrationDirectory = join(root, 'crates/worker/migrations');
-  let workSchema;
-  if (
-    workSchemaEnabled ||
-    (adopting &&
-      schemaProbe[1].results.some((row: { name: string }) => row.name === 'work_schema_migrations'))
-  ) {
-    const directory = join(root, 'crates/worker/work-migrations');
-    const probe = JSON.parse(
-      await wrangler([
-        'd1',
-        'execute',
-        'DB',
-        '--remote',
-        '--config',
-        opConfig,
-        '--command',
-        'SELECT id,name,sha256 FROM work_schema_migrations ORDER BY id',
-        '--json',
-      ]),
-    );
-    assert.equal(probe.length, 1, 'Expected the separate Work ledger');
-    assert.equal(probe[0].success, true);
-    workSchema = {
-      migrations: readdirSync(directory)
-        .filter((name) => name.endsWith('.sql'))
-        .sort()
-        .map((name) => ({ name, sql: readFileSync(join(directory, name), 'utf8') })),
-      ledger: probe[0].results as WorkLedgerRow[],
-    };
-  }
   const ownerFiles = readdirSync(migrationDirectory)
     .sort()
     .map((name) => ({ name, sql: readFileSync(join(migrationDirectory, name), 'utf8') }));
-  const messagingSchema = await inspectProductionMessaging(
-    root,
-    schemaProbe[1].results,
-    async (sql) => {
-      const probe = JSON.parse(
-        await wrangler([
-          'd1',
-          'execute',
-          'DB',
-          '--remote',
-          '--config',
-          opConfig,
-          '--command',
-          sql,
-          '--json',
-        ]),
-      );
-      assert.equal(probe.length, 1, 'Expected one Chat schema probe');
-      assert.equal(probe[0].success, true);
-      return probe[0].results;
-    },
-  );
-  if (adopting) {
-    assert.ok(!messagingSchema, 'Finish Work adoption before Chat schema changes');
-    assertProductionWorkRolloutSchema(
-      ownerFiles,
-      workSchema?.migrations ?? [],
-      schemaProbe[0].results,
-      schemaProbe[1].results,
-      workSchema?.ledger ?? null,
-    );
-    if (workSchema) {
-      const marker = JSON.parse(
-        await wrangler([
-          'd1',
-          'execute',
-          'DB',
-          '--remote',
-          '--config',
-          opConfig,
-          '--command',
-          'SELECT count(*) AS n FROM work_authority_checkpoint',
-          '--json',
-        ]),
-      );
-      assert.equal(
-        marker[0].results[0].n,
-        0,
-        'Enrolled production requires its reviewed checkpoint binding; finish adoption before promotion',
-      );
-    }
-  } else
-    assertProductionOwnerSchema(
-      ownerFiles,
-      schemaProbe[0].results,
-      schemaProbe[1].results,
-      workSchema,
-      messagingSchema,
-    );
+  assertProductionOwnerSchema(ownerFiles, schemaProbe[0].results, schemaProbe[1].results);
   const runtimeSecrets = productionRuntimeSecrets(reviewedOp, process.env);
   const secretDir = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'mikaki-prod-secrets-'));
   try {
@@ -530,72 +334,6 @@ async function main() {
       workers: {},
     };
     const evidence = join(root, 'artifacts/production-deployment.json');
-    // A fresh SQLite namespace requires deploy, rather than versions upload.
-    // It receives only the attested bundle; the fixed migration tag retains the
-    // namespace on later deployments. Enrollment remains a separate operation.
-    const checkpointConfigPath = 'crates/work-checkpoint-worker/wrangler.production.jsonc';
-    const checkpointConfig = JSON.parse(
-      readFileSync(join(root, checkpointConfigPath), 'utf8'),
-    ) as Config;
-    assert.equal(checkpointConfig.vars.WORK_BOOTSTRAP_PACKET_SHA256, productionWorkPacketDigest());
-    const metadataGet = cloudflareMetadataGet(
-      PRODUCTION_WORK_TARGET.account,
-      process.env.CLOUDFLARE_API_TOKEN!,
-    );
-    const opPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/mikaki-auth`;
-    const priorCopyVersion = copyBindingsStaged
-      ? await closedCopyDeployment(metadataGet, opPath)
-      : null;
-    const checkpointPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/${PRODUCTION_WORK_TARGET.checkpoint}`;
-    const priorNamespace = await inspectExistingCheckpoint(metadataGet, checkpointPath);
-    if (workSchemaEnabled) {
-      assert.match(reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID!, /^[a-f0-9]{32}$/);
-      assert.equal(
-        priorNamespace,
-        reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID,
-        'Enrolled production checkpoint namespace changed or absent',
-      );
-    }
-    const uploadCheckpoint = await wrangler([
-      ...(priorNamespace === null ? ['deploy'] : ['versions', 'upload']),
-      join(destination, 'checkpoint/bundle/checkpoint.js'),
-      '--no-bundle',
-      '--config',
-      checkpointConfigPath,
-      ...(priorNamespace === null
-        ? []
-        : ['--tag', source.commit.slice(0, 12), '--message', `main CI ${source.commit}`]),
-    ]);
-    const checkpointId = uploadCheckpoint.match(
-      /(?:Current|Worker) Version ID:\s*([a-f0-9-]{36})/,
-    )?.[1];
-    assert.ok(checkpointId, 'Wrangler did not return the checkpoint version identity');
-    const checkpointVersion = JSON.parse(
-      await uploadedVersionView(checkpointId, checkpointConfigPath, wrangler),
-    );
-    assert.equal(checkpointVersion.id, checkpointId);
-    checkBindings(checkpointVersion, checkpointConfig);
-    const namespace = checkpointVersion.resources.bindings.find(
-      (binding: Binding) => binding.name === 'CHECKPOINTS',
-    ).namespace_id;
-    assert.ok(
-      priorNamespace === null || namespace === priorNamespace,
-      'Checkpoint deployment must retain its existing namespace',
-    );
-    if (priorNamespace !== null) {
-      await activateUploadedVersion(
-        checkpointId,
-        checkpointConfigPath,
-        `main CI ${source.commit}`,
-        wrangler,
-      );
-    }
-    record.workers.checkpoint = {
-      version_id: checkpointId,
-      namespace_id: namespace,
-      activated: true,
-    };
-    writeFileSync(evidence, `${JSON.stringify(record, null, 2)}\n`);
     // Stage both versions and inspect bindings before changing any traffic.
     const staged = [];
     for (const [worker, configPath] of [
@@ -638,12 +376,6 @@ async function main() {
       staged.push({ worker: worker!, configPath: configPath!, config, id });
     }
     for (const item of staged) {
-      if (item.worker === 'op' && priorCopyVersion)
-        assert.equal(
-          await closedCopyDeployment(metadataGet, opPath),
-          priorCopyVersion,
-          'OP changed while the ordinary promotion was staged',
-        );
       console.log(
         await activateUploadedVersion(
           item.id,

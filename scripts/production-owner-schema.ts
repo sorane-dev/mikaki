@@ -3,20 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { BASELINE_SCHEMA_QUERY, canonicalSchema, type SchemaRow } from './production-baseline.ts';
-import { workAdoptionFences } from './production-work-fence.ts';
-import {
-  assertMessagingMigrationFiles,
-  assertMessagingLedger,
-  MESSAGING_LEDGER_SQL,
-  type MessagingSchema,
-} from './production-messaging-schema.ts';
-import {
-  assertWorkMigrationFiles,
-  assertWorkLedger,
-  WORK_LEDGER_SQL,
-  type SqlMigration,
-  type WorkLedgerRow,
-} from './production-work-schema.ts';
 
 export const OWNER_MIGRATIONS = [
   {
@@ -67,14 +53,16 @@ export const OWNER_MIGRATIONS = [
     name: '0012_access_email_scope.sql',
     sha256: '68015551729188d421fdcc17119145cec8b2c1fe6828aac324d2acf531ab0f36',
   },
+  {
+    name: '0013_retire_work_messaging_agent.sql',
+    sha256: '6178228b7d401b39295c770f0f9ada43b58be7272935610ff800e0f797b1a9e4',
+  },
 ] as const;
 
 export function assertProductionOwnerSchema(
   migrations: { name: string; sql: string }[],
   ledger: { name: string }[],
   schema: SchemaRow[],
-  work?: { migrations: SqlMigration[]; ledger: WorkLedgerRow[]; adoptionFence?: boolean },
-  messaging?: MessagingSchema,
 ) {
   const names = OWNER_MIGRATIONS.map(({ name }) => name);
   assert.deepEqual(
@@ -97,25 +85,6 @@ export function assertProductionOwnerSchema(
         'Owner migration bytes differ',
       );
       db.exec(migration.sql);
-    }
-    if (work) {
-      assertWorkMigrationFiles(work.migrations);
-      assertWorkLedger(work.ledger);
-      db.exec(WORK_LEDGER_SQL);
-      for (const migration of work.migrations) db.exec(migration.sql);
-      if (work.adoptionFence)
-        for (const fence of workAdoptionFences(
-          db.prepare(BASELINE_SCHEMA_QUERY).all() as SchemaRow[],
-        ))
-          db.exec(fence.create);
-    }
-    if (messaging) {
-      assert.ok(!work?.adoptionFence, 'Finish Work adoption before Chat schema changes');
-      assertMessagingMigrationFiles(messaging.migrations);
-      assertMessagingLedger(messaging.ledger, messaging.allowPartial);
-      db.exec(MESSAGING_LEDGER_SQL);
-      for (const migration of messaging.migrations.slice(0, messaging.ledger.length))
-        db.exec(migration.sql);
     }
     assert.deepEqual(
       db.prepare('PRAGMA foreign_key_check').all(),

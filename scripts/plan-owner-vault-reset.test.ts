@@ -66,7 +66,8 @@ test('reset planning rehearses the complete main schema and records source/confi
   assert.equal(op.tables.includes('vault_share_policy'), false);
   assert.equal(op.tables.includes('vault_oauth_token_context'), false);
   assert.ok(op.tables.includes('vault_record_share_policy'));
-  assert.ok(op.tables.includes('agent_attribute_proposal'));
+  assert.equal(op.tables.includes('agent_attribute_proposal'), false);
+  assert.equal(op.tables.includes('agent_grant'), false);
   assert.ok(op.tables.includes('identity_claim_release'));
   assert.ok(op.tables.includes('identity_wallet_attestation_replay'));
   assert.ok(!plan.blockers.includes('identity-not-integrated'));

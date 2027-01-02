@@ -312,35 +312,7 @@ test('new owner-key bootstrap persists only wrappers; owner/credential scope, ex
       updated_at: grantNow,
     });
     const seedGrants = async (rootRevision: number) => {
-      const id = operation(),
-        envelopeId = operation();
-      await insert('agent_grant', {
-        grant_id: id,
-        account_id: 'owner',
-        owner_epoch: 1,
-        credential_id: primary.credential,
-        delegate: 'agent',
-        provider: 'test',
-        resource: 'https://agent.test/mcp',
-        source_revision: 1,
-        recipient_key_id: 'fixture-agent',
-        operations: '["read"]',
-        document_ids: '["name"]',
-        encrypted_snapshot: 'opaque',
-        token_hash: operation(),
-        request_hash: operation(),
-        created_at: grantNow,
-        expires_at: grantNow + 3600,
-        storage_version: 2,
-        source_origin: context.origin,
-        source_vault_id: 'vault',
-        source_collection_id: 'personal',
-        source_record_id: 'name',
-        source_kind: 'name',
-        source_ciphertext_sha256: ciphertextHash,
-        source_key_generation: 1,
-        source_owner_key_revision: rootRevision,
-      });
+      const envelopeId = operation();
       const identity = {
         account_id: 'owner',
         origin: context.origin,
@@ -374,9 +346,8 @@ test('new owner-key bootstrap persists only wrappers; owner/credential scope, ex
         expires_at: grantNow + 3600,
         updated_at: grantNow,
       });
-      return id;
     };
-    const initialGrant = await seedGrants(1);
+    await seedGrants(1);
     assert.equal((await worker.fetch(wrapsUrl)).status, 401);
     assert.equal(
       (await worker.fetch(wrapsUrl, { headers: { Cookie: `__Host-op-sso=${secondSecret}` } }))
@@ -429,14 +400,6 @@ test('new owner-key bootstrap persists only wrappers; owner/credential scope, ex
     assert.equal(wrapResult.status, 200, await wrapResult.clone().text());
     assert.equal(wrapResult.headers.get('etag'), '"2"');
     const wrapReceipt = await wrapResult.json();
-    assert.equal(
-      (
-        await env.DB.prepare('SELECT revoked FROM agent_grant WHERE grant_id=?')
-          .bind(initialGrant)
-          .first()
-      ).revoked,
-      1,
-    );
     assert.equal(
       (
         await env.DB.prepare(
@@ -586,7 +549,7 @@ test('new owner-key bootstrap persists only wrappers; owner/credential scope, ex
       await assert.rejects(() => env.DB.exec(sql), /immutable/);
     // Failure after head/wrapper updates rolls back both, including revocation triggers.
     const failedWrapOp = operation();
-    const retainedGrant = await seedGrants(4);
+    await seedGrants(4);
     // Add login custody of the SAME root/credential without revoking existing
     // shares, changing record bytes, or advancing the authority revision.
     const loginOutput = new Uint8Array(randomBytes(32));
@@ -673,14 +636,6 @@ test('new owner-key bootstrap persists only wrappers; owner/credential scope, ex
     );
     assert.equal(
       (
-        await env.DB.prepare('SELECT revoked FROM agent_grant WHERE grant_id=?')
-          .bind(retainedGrant)
-          .first()
-      ).revoked,
-      0,
-    );
-    assert.equal(
-      (
         await env.DB.prepare(
           "SELECT status FROM vault_record_grant WHERE account_id='owner'",
         ).first()
@@ -703,22 +658,6 @@ test('new owner-key bootstrap persists only wrappers; owner/credential scope, ex
       `CREATE TRIGGER reject_owner_receipt BEFORE INSERT ON vault_owner_key_wrap_operation WHEN NEW.operation_id='${failedWrapOp}' BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END`,
     );
     assert.equal((await change('PUT', wrapBody, failedWrapOp, 4)).status, 503);
-    assert.equal(
-      (
-        await env.DB.prepare('SELECT revoked FROM agent_grant WHERE grant_id=?')
-          .bind(retainedGrant)
-          .first()
-      ).revoked,
-      0,
-    );
-    assert.equal(
-      (
-        await env.DB.prepare('SELECT encrypted_snapshot FROM agent_grant WHERE grant_id=?')
-          .bind(retainedGrant)
-          .first()
-      ).encrypted_snapshot,
-      'opaque',
-    );
     assert.equal(
       (
         await env.DB.prepare(

@@ -36,7 +36,7 @@
     "gzip": 3145728
   },
   "crates/userinfo-claim-worker/build/index_bg.wasm": {
-    "raw": 675840,
-    "gzip": 230400
+    "raw": 737280,
+    "gzip": 245760
   }
 }

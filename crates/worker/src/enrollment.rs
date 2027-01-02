@@ -414,7 +414,7 @@ pub async fn finish(
                 .bind(&[JsValue::from_str(&guard("bootstrap"))])?,
         );
     }
-    if let Err(error) = crate::op_authority::batch(&context.env, statements).await {
+    if let Err(error) = db.batch(statements).await {
         // A concurrent finish can consume the registration after our initial read.
         // Only classify the failed batch as a replay when the committed state confirms it.
         let completed = db

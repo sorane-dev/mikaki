@@ -2,13 +2,13 @@
 
 Chat uses the existing Owner database, but never its migration directory or
 `d1_migrations` ledger. The migration-only
-[`wrangler.messaging-migrations.jsonc`](../crates/worker/wrangler.messaging-migrations.jsonc)
+`wrangler.messaging-migrations.jsonc` (retired)
 selects `messaging-migrations` and `messaging_schema_migrations`. It has no Worker
 entrypoint, routes, runtime variables or secrets. Its account/database must match
 the reviewed production Owner binding.
 
 The three SQL files are pinned in
-[`production-messaging-schema.ts`](../scripts/production-messaging-schema.ts).
+`production-messaging-schema.ts` (retired).
 The beta release inventory binds their SHA-256 hashes, ledger name and the exact
 migration configuration. Ordinary production promotion still accepts only the
 default compile profile. A complete, reviewed Chat schema is compatible with a

@@ -2,7 +2,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { z } from 'zod';
 import op from '../build/worker/shim.mjs';
-import { authorityFacades } from './authority-admin-facade';
 import activeRecord from '../../userinfo-claim-worker/src/active_name_record_release.sql';
 import auditRecord from '../../userinfo-claim-worker/src/audit_name_record_release.sql';
 
@@ -137,6 +136,4 @@ export class ClaimStore extends WorkerEntrypoint<Env> {
     }
   }
 }
-const { Admin, Public } = authorityFacades(op);
-export { Admin as OpAuthorityAdmin };
-export default Public;
+export default op;

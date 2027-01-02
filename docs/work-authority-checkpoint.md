@@ -6,16 +6,16 @@ is ported from the preserved pre-main work; qualification below uses the current
 Owner Vault baseline and dependency versions. No production checkpoint, binding
 or migration is activated.
 
-[Work migration 0011](../crates/worker/work-migrations/0011_work_authority_checkpoint.sql)
+Work migration 0011 (`crates/worker/work-migrations/0011_work_authority_checkpoint.sql`, retired)
 adds a single authority/epoch/sequence/tip marker without enrolling existing
-data. [Migration 0012](../crates/worker/work-migrations/0012_op_authority_frames.sql)
+data. Migration 0012 (`crates/worker/work-migrations/0012_op_authority_frames.sql`, retired)
 requires a transaction-scoped frame for enrolled account, credential, Passkey,
 SSO, account-role and runtime-policy changes. A deferred foreign key requires
 the frame to close within the same transaction. Ordinary OP operations keep
 their existing behavior when both the checkpoint binding and enrollment are
 absent, including when the opt-in schema has not been applied.
 
-The [Rust coordinator](../crates/worker/src/work_store/checkpoint.rs) obtains a
+The Rust coordinator (`crates/worker/src/work_store/checkpoint.rs`, retired) obtains a
 write-ahead permit, advances the primary D1 marker together with live guards and
 audit, and confirms the exact next marker before acknowledging success. An
 unknown result with an old marker remains quarantined. Reconciliation of a
@@ -29,7 +29,7 @@ concurrent recovery may still cause an in-flight caller to fail closed. Missing,
 stale, pending, frozen or unsupported independent state refuses source plaintext
 release and other operations that require a current authority observation.
 
-The [private Worker](../crates/work-checkpoint-worker/worker.ts) has a fixed
+The private Worker (`crates/work-checkpoint-worker/worker.ts`, retired) has a fixed
 authority scope and named service/operator entrypoints. Its default HTTP
 handler returns 404. The OP receives only the service capability. Bootstrap,
 release-floor raising and irreversible freeze belong to a private operator capability;
@@ -67,11 +67,11 @@ Identify the exact operation and review incident evidence before any privileged
 settlement; the existing reviewed-GC tool is pinned to a historical incident and
 must not be reused for a different permit without a new review and qualification.
 
-The [OP adapter](../crates/worker/src/op_authority.rs) frames current-main
+The OP adapter (`crates/worker/src/op_authority.rs`, retired) frames current-main
 enrollment completion, login/session creation, additional Passkey completion,
 admin invitation completion, logout revocation/outbox creation and auth-state
 collection. Logout still commits before asynchronously waking its Queue.
-The [named administration facade](../crates/worker/service/authority-admin-facade.ts)
+The named administration facade (`crates/worker/service/authority-admin-facade.ts`, retired)
 supplies its own OP environment to a bounded, strict `POST /authority` adapter.
 It supports only exact account/session revocation, credential disablement and
 validated policy activation against expected revision and generation. Public

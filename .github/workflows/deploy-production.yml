@@ -10,8 +10,6 @@ on:
         required: false
       WAITLIST_MAIL_KEY:
         required: false
-      WORK_CREDENTIAL_KEY_V1:
-        required: false
       IDENTITY_ISSUER_JWK:
         required: false
       IDENTITY_TRUSTED_KEYS:
@@ -90,7 +88,7 @@ jobs:
           set -euo pipefail
           inventories=(artifacts/promotion-*/upload-manifest.json)
           [[ ${#inventories[@]} == 1 && -f "${inventories[0]}" ]]
-          for subject in artifacts/release-manifest.json artifacts/login-assets.json artifacts/mikaki-worker.tar.gz artifacts/mikaki-userinfo-claim-worker.tar.gz artifacts/mikaki-work-checkpoint.tar.gz "${inventories[0]}"; do
+          for subject in artifacts/release-manifest.json artifacts/login-assets.json artifacts/mikaki-worker.tar.gz artifacts/mikaki-userinfo-claim-worker.tar.gz "${inventories[0]}"; do
             gh attestation verify "$subject" -R "$GITHUB_REPOSITORY" \
               --signer-workflow sorane-dev/mikaki/.github/workflows/supply-chain-build.yml \
               --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --deny-self-hosted-runners
@@ -107,7 +105,6 @@ jobs:
           OP_PRIVATE_JWK: ${{ secrets.OP_PRIVATE_JWK }}
           MIKAKI_READY_TOKEN: ${{ secrets.MIKAKI_READY_TOKEN }}
           WAITLIST_MAIL_KEY: ${{ secrets.WAITLIST_MAIL_KEY }}
-          WORK_CREDENTIAL_KEY_V1: ${{ secrets.WORK_CREDENTIAL_KEY_V1 }}
           IDENTITY_ISSUER_JWK: ${{ secrets.IDENTITY_ISSUER_JWK }}
           IDENTITY_TRUSTED_KEYS: ${{ secrets.IDENTITY_TRUSTED_KEYS }}
           IDENTITY_ATTESTER_SIGNING: ${{ secrets.IDENTITY_ATTESTER_SIGNING }}

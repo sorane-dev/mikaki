@@ -14,11 +14,7 @@ import {
 } from './release-profile.ts';
 
 const members = ['index.js', 'index_bg.wasm', 'package.json', 'worker/shim.mjs'];
-const archives = [
-  'mikaki-worker.tar.gz',
-  'mikaki-userinfo-claim-worker.tar.gz',
-  'mikaki-work-checkpoint.tar.gz',
-];
+const archives = ['mikaki-worker.tar.gz', 'mikaki-userinfo-claim-worker.tar.gz'];
 const limit = 64 * 1024 * 1024;
 export type ReleaseSource = { commit: string; clean: boolean };
 type Digest = { bytes: number; sha256: string };
@@ -61,11 +57,7 @@ function tar(bytes: Buffer, args: string[]): Buffer {
 }
 async function collectArchive(root: string, name: string) {
   const requiredMembers =
-    name === 'mikaki-worker.tar.gz'
-      ? [...members, 'worker/service.mjs']
-      : name === 'mikaki-work-checkpoint.tar.gz'
-        ? ['worker/checkpoint.mjs']
-        : members;
+    name === 'mikaki-worker.tar.gz' ? [...members, 'worker/service.mjs'] : members;
   const path = join(root, 'artifacts', name);
   const bytes = await regularFile(path);
   const names = tar(bytes, ['-tz']).toString('utf8').trimEnd().split('\n');

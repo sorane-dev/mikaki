@@ -607,7 +607,7 @@ pub(super) async fn finish(
         &credential.account_id,
         &format!("{sso_id}-review"),
     )?);
-    crate::op_authority::batch(&context.env, statements).await?;
+    db.batch(statements).await?;
     let dbsc_challenge = crate::dbsc::create_challenge(&db, Some(&sso_id))
         .await
         .unwrap_or_default();

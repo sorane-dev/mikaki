@@ -42,7 +42,7 @@ authority alongside the existing custody and public-boundary tests.
 
 The Native adapter (`crates/worker/src/work_effect.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) accepts an opaque attempt
 ID for a plan; callers cannot select a repository, scope, URL, TTL or wrapping
-key. [Native plan derivation](../crates/worker/src/work_store/credentials.rs) binds
+key. Native plan derivation (`crates/worker/src/work_store/credentials.rs`, retired) binds
 that journal's preparation digest, role, destination, immutable repository ID,
 absolute deadline, fixed short mint expiry, purpose, current checkpoint and active key fingerprint/version.
 The initial token must already have a Native refusal closure for the same role

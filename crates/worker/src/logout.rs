@@ -353,9 +353,7 @@ async fn confirm(
         )
         .bind(&values[..4])
     };
-    let result = crate::op_authority::batch(
-        &context.env,
-        vec![
+    let result = db.batch(vec![
             db.prepare(
                 "DELETE FROM logout_transaction WHERE csrf_hash=?1 AND cookie_hash=?2 \
                  AND sso_id=?3 AND expires_at>?5",

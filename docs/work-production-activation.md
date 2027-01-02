@@ -30,7 +30,7 @@ private allocation journals are retained. No Work activation has occurred.
 
 ## Additive schema and populated-primary qualification
 
-[The schema pins](../scripts/production-work-schema.ts) fix all twelve existing
+The schema pins (`scripts/production-work-schema.ts`, retired) fix all twelve existing
 Work SQL files by name and SHA-256. Their separate `work_schema_migrations` table
 records ordered IDs, filenames and digests. The Owner `d1_migrations` ledger
 remains exactly three files, including the waiting list. Work's original 0003
@@ -45,7 +45,7 @@ deployment keeps its original exact schema check. Enabling a Work capability
 without the schema selection refuses promotion. This change supplies no
 production config flag, migration command or remote write.
 
-The [populated-primary adapter](../scripts/production-work-adoption.ts) captures
+The populated-primary adapter (`scripts/production-work-adoption.ts`, retired) captures
 the complete verified application schema and rows, with a maximum of 64 rows per
 table and 1 MiB total. SQL byte estimates bound row download before values are
 read, with conservative allowance for JSON escaping and BLOB encoding. BLOBs
@@ -62,7 +62,7 @@ changed state after preflight rolls the entire insertion back. An attempted
 insert is consumed before I/O, including a lost acknowledgment. Inspection can
 observe a committed initial marker without replaying insertion.
 
-The original [isolated bootstrap](../scripts/work-authority-bootstrap.ts)
+The original isolated bootstrap (`scripts/work-authority-bootstrap.ts`, retired)
 continues to refuse the production target and requires its frozen empty-state
 snapshot. The production adapter does not relabel populated production data as
 an empty isolated allocation. It exposes no reset, automatic remote executor,
@@ -75,7 +75,7 @@ replacement resource allocation or Work effect admission.
    inventory without claiming independent control-plane ownership. Required
    separation remains a configurable deployment policy; checkpoint validation
    and private capability boundaries remain mandatory.
-2. Qualify the [bounded migration executor](../scripts/production-work-migration.ts)
+2. Qualify the bounded migration executor (`scripts/production-work-migration.ts`, retired)
    and staged production configuration. `WORK_SCHEMA_ADOPTION=true` accepts only
    the exact Owner schema, complete Work schema, or complete temporarily fenced
    Work schema, with all owner/effect capabilities disabled. The final selection
@@ -101,7 +101,7 @@ replacement resource allocation or Work effect admission.
    consent remains a product action. Synthetic conformance facts do not replace
    remote source or productive Artifacts qualification.
 
-The [fixed-target operator](../scripts/adopt-work-production.ts) requires the
+The fixed-target operator (`scripts/adopt-work-production.ts`, retired) requires the
 exact clean successful main source and verifies the downloaded checkpoint
 archive's GitHub workflow/source attestation. The checkpoint bundle travels in
 the same signed release as OP/Claim. Deployment checks retain its namespace;
