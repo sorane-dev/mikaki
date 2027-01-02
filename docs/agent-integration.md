@@ -87,12 +87,9 @@ The small helper loads only after tools are enabled, under the source-screen
 authentication and checkpoint gate. Its served body is capped at 16 KiB raw /
 8 KiB gzip estimate; the three existing screen budgets remain unchanged.
 
-`npm run test:work-webmcp` builds the current product/qualification fixtures and
-runs adapter invariants plus real Chromium registration, discovery and execution
-over local Work UI, D1, checkpoint and Git. Identity/provider mappings remain
-synthetic, and no remote resource is accessed. This also runs in the Work product
-CI lane. Browser tests cover both tool and human completion paths, content
-permission, stale/cancelled replies, lock/hide and bounded served bundles.
+The former `npm run test:work-webmcp` browser suite and WebMCP Work UI surface
+were retired under [ADR 0019](adr/0019-bounded-delegation-core.md) while bounded
+delegation core verification remains anchored in `crates/auth` and `crates/oidc`.
 
 ## Connect a selected v2 record to local Codex
 

@@ -320,24 +320,37 @@ pub(super) async fn accept_client_assertion(
     Ok(operation_id)
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) struct ClientAssertionContext<'a> {
+    pub client_id: &'a str,
+    pub compact: &'a str,
+    pub audience: &'a str,
+    pub endpoint: &'a str,
+    pub fapi: bool,
+    pub now: u64,
+    pub policy: &'a WorkerRuntimePolicy,
+}
+
 /// Load one registered key, verify a private_key_jwt with strict Rust checks and
 /// native ES256, and
 /// atomically reserve its jti after rechecking the same registration revisions.
 #[cfg(target_arch = "wasm32")]
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn verify_and_accept_client_assertion(
     db: &worker::d1::D1Database,
-    client_id: &str,
-    compact: &str,
-    audience: &str,
-    endpoint: &str,
-    fapi: bool,
-    now: u64,
-    policy: &WorkerRuntimePolicy,
+    ctx: ClientAssertionContext<'_>,
     random: &mut impl mikaki_oidc::CryptographicRandom,
 ) -> worker::Result<(mikaki_oidc::VerifiedClientAssertion, String)> {
     use wasm_bindgen::JsValue;
 
+    let ClientAssertionContext {
+        client_id,
+        compact,
+        audience,
+        endpoint,
+        fapi,
+        now,
+        policy,
+    } = ctx;
     if client_id.is_empty() || client_id.len() > 128 {
         return Err(worker::Error::RustError("invalid_client".into()));
     }
@@ -387,31 +400,45 @@ pub(super) async fn verify_and_accept_client_assertion(
 }
 
 #[cfg(target_arch = "wasm32")]
-#[allow(clippy::too_many_arguments)]
+pub struct TokenAuthContext<'a> {
+    pub token_endpoint: &'a str,
+    pub issuer: &'a str,
+    pub fapi: bool,
+    pub now: u64,
+    pub policy: &'a WorkerRuntimePolicy,
+}
+
+#[cfg(target_arch = "wasm32")]
 pub async fn authenticate_token_request(
     db: &worker::d1::D1Database,
     input: mikaki_oidc::ValidatedTokenEndpointInput,
-    token_endpoint: &str,
-    issuer: &str,
-    fapi: bool,
-    now: u64,
-    policy: &WorkerRuntimePolicy,
+    ctx: TokenAuthContext<'_>,
     random: &mut impl mikaki_oidc::CryptographicRandom,
 ) -> worker::Result<AuthenticatedTokenRequest> {
-    let (assertion, assertion_reservation_id) = verify_and_accept_client_assertion(
-        db,
-        input.client_id(),
-        input.assertion().as_str(),
-        if fapi { issuer } else { token_endpoint },
+    let TokenAuthContext {
         token_endpoint,
+        issuer,
         fapi,
         now,
         policy,
+    } = ctx;
+    let audience = if fapi { issuer } else { token_endpoint };
+    let (assertion, assertion_reservation_id) = verify_and_accept_client_assertion(
+        db,
+        ClientAssertionContext {
+            client_id: input.client_id(),
+            compact: input.assertion().as_str(),
+            audience,
+            endpoint: token_endpoint,
+            fapi,
+            now,
+            policy,
+        },
         random,
     )
     .await?;
     let request = input
-        .authenticate(assertion, if fapi { issuer } else { token_endpoint })
+        .authenticate(assertion, audience)
         .map_err(|_| worker::Error::RustError("invalid_client".into()))?;
     Ok(AuthenticatedTokenRequest {
         client_id: request.client_id().to_owned(),
@@ -765,25 +792,42 @@ pub(super) async fn revoke_reused_code(
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) struct CodeExchangeCommit<'a> {
+    pub input: &'a AuthenticatedTokenRequest,
+    pub context: &'a AuthorizationCodeContext,
+    pub signer: &'a WorkerTokenSigner,
+    pub issuer: &'a str,
+    pub now: u64,
+    pub access_ttl_seconds: u64,
+    pub id_token_ttl_seconds: u64,
+    pub response_bytes: usize,
+    pub dpop_proof: Option<(&'a mikaki_oidc::VerifiedDpopProof, &'a str)>,
+    pub fapi: bool,
+}
+
 /// Sign the response first, then consume the code and persist the opaque token
 /// in a single D1 batch guarded by all authorization and key revisions.
 #[cfg(target_arch = "wasm32")]
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn commit_authorization_code_exchange(
     db: &worker::d1::D1Database,
-    input: &AuthenticatedTokenRequest,
-    context: &AuthorizationCodeContext,
-    signer: &WorkerTokenSigner,
-    issuer: &str,
-    now: u64,
-    access_ttl_seconds: u64,
-    id_token_ttl_seconds: u64,
-    response_bytes: usize,
+    commit: CodeExchangeCommit<'_>,
     random: &mut impl mikaki_oidc::CryptographicRandom,
-    dpop_proof: Option<(&mikaki_oidc::VerifiedDpopProof, &str)>,
-    fapi: bool,
 ) -> worker::Result<TokenEndpointSuccess> {
     use wasm_bindgen::JsValue;
+
+    let CodeExchangeCommit {
+        input,
+        context,
+        signer,
+        issuer,
+        now,
+        access_ttl_seconds,
+        id_token_ttl_seconds,
+        response_bytes,
+        dpop_proof,
+        fapi,
+    } = commit;
 
     if context.client_id() != input.client_id()
         || context.signing_kid() != signer.kid()
@@ -1276,11 +1320,13 @@ pub(super) async fn issue_token_response(
         authenticate_token_request(
             &db,
             input,
-            &token_endpoint,
-            &issuer,
-            fapi,
-            now,
-            &policy,
+            TokenAuthContext {
+                token_endpoint: &token_endpoint,
+                issuer: &issuer,
+                fapi,
+                now,
+                policy: &policy,
+            },
             &mut random,
         )
         .await?
@@ -1320,17 +1366,19 @@ pub(super) async fn issue_token_response(
     }
     let response = commit_authorization_code_exchange(
         &db,
-        &authenticated,
-        &context,
-        &signer,
-        &issuer,
-        now,
-        policy.access_token_ttl_seconds(),
-        policy.id_token_ttl_seconds(),
-        policy.response_bytes(),
+        CodeExchangeCommit {
+            input: &authenticated,
+            context: &context,
+            signer: &signer,
+            issuer: &issuer,
+            now,
+            access_ttl_seconds: policy.access_token_ttl_seconds(),
+            id_token_ttl_seconds: policy.id_token_ttl_seconds(),
+            response_bytes: policy.response_bytes(),
+            dpop_proof: dpop_proof.as_ref().zip(dpop_receipt.as_deref()),
+            fapi,
+        },
         &mut random,
-        dpop_proof.as_ref().zip(dpop_receipt.as_deref()),
-        fapi,
     )
     .await?;
     Ok(response)

@@ -6,7 +6,7 @@ use mikaki_identity::{
     client_attestation::AttesterTrust,
     issuance::{self, PublicJwk},
     key_attestation::Trust,
-    wallet_authorization::{Authorization, Signer},
+    wallet_authorization::{Authorization, AuthorizationParams, Signer},
 };
 use p256::ecdsa::SigningKey;
 use serde_json::{Value, json};
@@ -25,35 +25,29 @@ impl Signer for Key {
         issuance::sign_jwt(&self.0, h, c).map_err(str::to_owned)
     }
 }
+fn auth_params<'a>(callback: &'a str, configuration: &'a str) -> AuthorizationParams<'a> {
+    AuthorizationParams {
+        issuer: ISSUER,
+        client: "wallet",
+        callback,
+        configuration,
+        state_entropy: [1; 32],
+        verifier_entropy: [2; 32],
+        instance: key(6).public().unwrap(),
+        dpop: key(7).public().unwrap(),
+        now: NOW,
+    }
+}
 fn session() -> Authorization {
     Authorization::new(
-        ISSUER,
-        "wallet",
-        CALLBACK,
-        "linked_document",
-        [1; 32],
-        [2; 32],
-        key(6).public().unwrap(),
-        key(7).public().unwrap(),
+        auth_params(CALLBACK, "linked_document"),
         key(8).public().unwrap(),
-        NOW,
     )
     .unwrap()
 }
 #[test]
 fn passport_authorization_binds_issuer_evidence_once_before_par() {
-    let mut a = Authorization::new_pending_holder(
-        ISSUER,
-        "wallet",
-        CALLBACK,
-        "passport_dg1",
-        [1; 32],
-        [2; 32],
-        key(6).public().unwrap(),
-        key(7).public().unwrap(),
-        NOW,
-    )
-    .unwrap();
+    let mut a = Authorization::new_pending_holder(auth_params(CALLBACK, "passport_dg1")).unwrap();
     assert!(a.par_parameters(NOW).is_err());
     assert!(a.bind_issuer_state("unbounded-evidence", NOW).is_err());
     assert!(
@@ -183,35 +177,15 @@ fn rejects_bad_registration_or_role_collisions() {
     ] {
         assert!(
             Authorization::new(
-                ISSUER,
-                "wallet",
-                callback,
-                "linked_document",
-                [1; 32],
-                [2; 32],
-                key(6).public().unwrap(),
-                key(7).public().unwrap(),
+                auth_params(callback, "linked_document"),
                 key(8).public().unwrap(),
-                NOW
             )
             .is_err()
         );
     }
-    assert!(
-        Authorization::new(
-            ISSUER,
-            "wallet",
-            CALLBACK,
-            "linked_document",
-            [1; 32],
-            [2; 32],
-            key(6).public().unwrap(),
-            key(6).public().unwrap(),
-            key(8).public().unwrap(),
-            NOW
-        )
-        .is_err()
-    );
+    let mut colliding = auth_params(CALLBACK, "linked_document");
+    colliding.dpop = key(6).public().unwrap();
+    assert!(Authorization::new(colliding, key(8).public().unwrap()).is_err());
 }
 #[test]
 fn token_is_dpop_scope_bound_expires_and_cannot_be_replaced() {
@@ -319,20 +293,8 @@ fn verifies_external_attester_instance_holder_and_nonce_before_using_them() {
 
 #[test]
 fn pending_holder_binds_once_only_after_token_and_before_expiry() {
-    let pending = || {
-        Authorization::new_pending_holder(
-            ISSUER,
-            "wallet",
-            CALLBACK,
-            "linked_document",
-            [1; 32],
-            [2; 32],
-            key(6).public().unwrap(),
-            key(7).public().unwrap(),
-            NOW,
-        )
-        .unwrap()
-    };
+    let pending =
+        || Authorization::new_pending_holder(auth_params(CALLBACK, "linked_document")).unwrap();
     let mut a = pending();
     assert!(a.bind_holder(key(8).public().unwrap(), NOW).is_err());
     pushed(&mut a);
@@ -368,18 +330,8 @@ fn explicit_age_pool_advances_only_after_a_validated_receipt_and_closes_at_its_b
         size: 8,
         claims_json: mikaki_identity::claim_profile::ClaimProfile::age_only().to_json(),
     };
-    let mut a = Authorization::new_pending_holder(
-        ISSUER,
-        "wallet",
-        CALLBACK,
-        "linked_document",
-        [1; 32],
-        [2; 32],
-        key(6).public().unwrap(),
-        key(7).public().unwrap(),
-        NOW,
-    )
-    .unwrap();
+    let mut a =
+        Authorization::new_pending_holder(auth_params(CALLBACK, "linked_document")).unwrap();
     a.request_age_pool(budget.clone(), NOW).unwrap();
     assert!(a.request_age_pool(budget.clone(), NOW).is_err());
     assert_eq!(
@@ -427,18 +379,8 @@ fn wire_batch_stages_distinct_attested_keys_under_one_nonce_and_expires_as_a_uni
         key_storage: None,
         user_authentication: None,
     };
-    let mut a = Authorization::new_pending_holder(
-        ISSUER,
-        "wallet",
-        CALLBACK,
-        "linked_document",
-        [1; 32],
-        [2; 32],
-        key(6).public().unwrap(),
-        key(7).public().unwrap(),
-        NOW,
-    )
-    .unwrap();
+    let mut a =
+        Authorization::new_pending_holder(auth_params(CALLBACK, "linked_document")).unwrap();
     a.request_age_pool(
         Budget {
             size: 8,

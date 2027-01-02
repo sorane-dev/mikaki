@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import {
+  bundleDocsWorker,
   docsReleaseSourcePaths,
   extractDocsReleaseArchive,
   recordDocsReleaseManifest,
@@ -245,5 +248,22 @@ test('Docs bundle staging excludes Wrangler README.md and worker.js.map and reje
     await assert.rejects(stageDocsBundle(symlinkDir, join(root, 'out-symlink')), /Symlink/);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Wrangler Docs dry-run bundle stages cleanly with only worker.js', async (t) => {
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+  const wranglerBin = join(repoRoot, 'node_modules/.bin/wrangler');
+  const docsIndex = join(repoRoot, 'apps/mikaki-docs/dist/index.html');
+  if (!existsSync(wranglerBin) || !existsSync(docsIndex)) {
+    return t.skip('Requires installed Wrangler and built apps/mikaki-docs/dist');
+  }
+  const outRoot = await mkdtemp(join(tmpdir(), 'mikaki-docs-wrangler-stage-'));
+  try {
+    const bundleDir = join(outRoot, 'bundle');
+    await bundleDocsWorker(repoRoot, bundleDir);
+    assert.deepEqual(await readdir(bundleDir), ['worker.js']);
+  } finally {
+    await rm(outRoot, { recursive: true, force: true });
   }
 });

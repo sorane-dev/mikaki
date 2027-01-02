@@ -66,20 +66,22 @@ fn credential_for_holder_deadline(format: &str, seed: u8, deadline: u64) -> Stri
     let document:VerifiedDocument = serde_json::from_value(json!({"attributes":{"name":"Fixture","address":"Private","birth_date":"1990-02-28","gender":"1","verification":"issuer_signed_static_data","document_type":"my_number_card","expiry_date":null,"backend_verifiable":true},"trusted_key_id":"fixture","verified_at":NOW,"assurance":"issuer_signed_static_data","attributes_source":"input_support_ef"})).unwrap();
     let holder = PublicJwk::from_key(key(seed).verifying_key());
     if format == "dc+sd-jwt" {
-        issuance::issue_with_certificate_trust(
-            &key(4),
-            "issuer",
-            ISSUER,
-            &holder,
-            &document,
-            Validity::new(&document, NOW, deadline).unwrap(),
-            &[[1; 16], [2; 16], [3; 16], [4; 16]],
-            &SigningTrust {
-                chain: vec![STANDARD.encode(bytes("sd-signer"))],
-                trust_anchors: trust().sd_jwt.trust_anchors,
-                revocation: None,
-            },
-        )
+        let signing_trust = SigningTrust {
+            chain: vec![STANDARD.encode(bytes("sd-signer"))],
+            trust_anchors: trust().sd_jwt.trust_anchors,
+            revocation: None,
+        };
+        issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+            key: &key(4),
+            kid: "issuer",
+            issuer: ISSUER,
+            holder: &holder,
+            document: &document,
+            validity: Validity::new(&document, NOW, deadline).unwrap(),
+            salts: &[[1; 16], [2; 16], [3; 16], [4; 16]],
+            trust: Some(&signing_trust),
+            profile: None,
+        })
         .unwrap()
     } else {
         mdoc::issue(

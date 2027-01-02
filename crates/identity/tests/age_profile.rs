@@ -79,16 +79,17 @@ fn both_formats_issue_only_independent_boolean_predicates_with_static_assurance(
     let issuer = PublicJwk::from_key(signer.verifying_key());
     let holder = PublicJwk::from_key(SigningKey::from_slice(&[2; 32]).unwrap().verifying_key());
     let profile = ClaimProfile::age_only();
-    let sd = issuance::issue_with_profile(
-        &signer,
-        "fixture",
-        "https://issuer.example",
-        &holder,
-        &doc,
+    let sd = issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+        key: &signer,
+        kid: "fixture",
+        issuer: "https://issuer.example",
+        holder: &holder,
+        document: &doc,
         validity,
-        &[[1; 16], [2; 16]],
-        &profile,
-    )
+        salts: &[[1; 16], [2; 16]],
+        trust: None,
+        profile: Some(&profile),
+    })
     .unwrap();
     let values = issuance::verify_receipt(
         &sd,
@@ -167,16 +168,17 @@ fn profiles_choose_each_raw_attribute_independently_and_reject_invalid_configura
         let profile = ClaimProfile::new(claims).unwrap();
         let salts = vec![[1; 16]; profile.values(&doc, time).len()];
         let validity = Validity::new(&doc, time, u64::MAX).unwrap();
-        let sd = issuance::issue_with_profile(
-            &signer,
-            "fixture",
-            "https://issuer.example",
-            &holder,
-            &doc,
+        let sd = issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+            key: &signer,
+            kid: "fixture",
+            issuer: "https://issuer.example",
+            holder: &holder,
+            document: &doc,
             validity,
-            &salts,
-            &profile,
-        )
+            salts: &salts,
+            trust: None,
+            profile: Some(&profile),
+        })
         .unwrap();
         let values = issuance::verify_receipt(
             &sd,
@@ -221,17 +223,19 @@ fn profiles_choose_each_raw_attribute_independently_and_reject_invalid_configura
         vec![("age_over_18", json!(true))]
     );
     let invalid = document("2008-02-30");
+    let age_only = ClaimProfile::age_only();
     assert_eq!(
-        issuance::issue_with_profile(
-            &signer,
-            "fixture",
-            "https://issuer.example",
-            &holder,
-            &invalid,
-            Validity::new(&invalid, time, u64::MAX).unwrap(),
-            &[],
-            &ClaimProfile::age_only()
-        )
+        issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+            key: &signer,
+            kid: "fixture",
+            issuer: "https://issuer.example",
+            holder: &holder,
+            document: &invalid,
+            validity: Validity::new(&invalid, time, u64::MAX).unwrap(),
+            salts: &[],
+            trust: None,
+            profile: Some(&age_only),
+        })
         .unwrap_err(),
         "no_issuable_claims"
     );
