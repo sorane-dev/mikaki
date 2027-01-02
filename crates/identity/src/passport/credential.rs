@@ -385,16 +385,17 @@ mod tests {
         })
         .unwrap();
         let legacy: VerifiedDocument = serde_json::from_value(json!({"attributes":{"name":"Fixture","address":"Private","birth_date":"1990-02-28","gender":"1","verification":"issuer_signed_static_data","document_type":"my_number_card","expiry_date":null,"backend_verifiable":true},"trusted_key_id":"fixture","verified_at":now,"assurance":"issuer_signed_static_data","attributes_source":"input_support_ef"})).unwrap();
-        let linked = issuance::issue_with_certificate_trust(
-            &issuer,
-            "issuer",
-            ISSUER,
-            &public,
-            &legacy,
-            Validity::new(&legacy, now, now + 300).unwrap(),
-            &[[1; 16]; 4],
-            &trust,
-        )
+        let linked = issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+            key: &issuer,
+            kid: "issuer",
+            issuer: ISSUER,
+            holder: &public,
+            document: &legacy,
+            validity: Validity::new(&legacy, now, now + 300).unwrap(),
+            salts: &[[1; 16]; 4],
+            trust: Some(&trust),
+            profile: None,
+        })
         .unwrap();
         let inventory = [linked, passport]
             .into_iter()

@@ -94,13 +94,15 @@ pub async fn check(
     let mut random = WorkersCryptoRandom;
     match verify_and_accept_client_assertion(
         &db,
-        &input.client_id,
-        &input.client_assertion,
-        &endpoint,
-        &endpoint,
-        false,
-        now,
-        &runtime,
+        ClientAssertionContext {
+            client_id: &input.client_id,
+            compact: &input.client_assertion,
+            audience: &endpoint,
+            endpoint: &endpoint,
+            fapi: false,
+            now,
+            policy: &runtime,
+        },
         &mut random,
     )
     .await

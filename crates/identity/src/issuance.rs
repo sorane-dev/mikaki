@@ -373,6 +373,18 @@ pub fn issue(
         salts,
     )
 }
+pub struct SdJwtIssueRequest<'a> {
+    pub key: &'a SigningKey,
+    pub kid: &'a str,
+    pub issuer: &'a str,
+    pub holder: &'a PublicJwk,
+    pub document: &'a VerifiedDocument,
+    pub validity: Validity,
+    pub salts: &'a [[u8; 16]],
+    pub trust: Option<&'a crate::credential_certificate::SigningTrust>,
+    pub profile: Option<&'a crate::claim_profile::ClaimProfile>,
+}
+
 pub fn issue_with_validity(
     key: &SigningKey,
     kid: &str,
@@ -382,7 +394,7 @@ pub fn issue_with_validity(
     validity: Validity,
     salts: &[[u8; 16]],
 ) -> Result<String, &'static str> {
-    issue_with_profile(
+    issue_sd_jwt(SdJwtIssueRequest {
         key,
         kid,
         issuer,
@@ -390,102 +402,38 @@ pub fn issue_with_validity(
         document,
         validity,
         salts,
-        &crate::claim_profile::ClaimProfile::default(),
-    )
+        trust: None,
+        profile: None,
+    })
 }
-#[allow(clippy::too_many_arguments)]
-pub fn issue_with_profile(
-    key: &SigningKey,
-    kid: &str,
-    issuer: &str,
-    holder: &PublicJwk,
-    document: &VerifiedDocument,
-    validity: Validity,
-    salts: &[[u8; 16]],
-    profile: &crate::claim_profile::ClaimProfile,
-) -> Result<String, &'static str> {
-    issue_with_header(
-        key,
-        json!({"typ":"dc+sd-jwt","alg":"ES256","kid":kid}),
-        issuer,
-        holder,
-        document,
-        validity,
-        salts,
-        profile,
-    )
-}
-// Keep the explicit signing inputs aligned with issue(); trust adds one policy input.
-#[allow(clippy::too_many_arguments)]
-pub fn issue_with_certificate_trust(
-    key: &SigningKey,
-    kid: &str,
-    issuer: &str,
-    holder: &PublicJwk,
-    document: &VerifiedDocument,
-    validity: Validity,
-    salts: &[[u8; 16]],
-    trust: &crate::credential_certificate::SigningTrust,
-) -> Result<String, &'static str> {
-    issue_with_certificate_trust_and_profile(
-        key,
-        kid,
-        issuer,
-        holder,
-        document,
-        validity,
-        salts,
-        trust,
-        &crate::claim_profile::ClaimProfile::default(),
-    )
-}
-#[allow(clippy::too_many_arguments)]
-pub fn issue_with_certificate_trust_and_profile(
-    key: &SigningKey,
-    kid: &str,
-    issuer: &str,
-    holder: &PublicJwk,
-    document: &VerifiedDocument,
-    validity: Validity,
-    salts: &[[u8; 16]],
-    trust: &crate::credential_certificate::SigningTrust,
-    profile: &crate::claim_profile::ClaimProfile,
-) -> Result<String, &'static str> {
-    let (_, deadline) = crate::credential_certificate::verify(
-        trust,
-        &PublicJwk::from_key(key.verifying_key()),
-        crate::credential_certificate::Purpose::SdJwt,
-        validity.issued_at(),
-    )?;
-    let validity = validity.limit(document, deadline)?;
-    issue_with_header(
-        key,
-        json!({"typ":"dc+sd-jwt","alg":"ES256","kid":kid,"x5c":trust.chain}),
-        issuer,
-        holder,
-        document,
-        validity,
-        salts,
-        profile,
-    )
-}
-#[allow(clippy::too_many_arguments)]
-fn issue_with_header(
-    key: &SigningKey,
-    header: Value,
-    issuer: &str,
-    holder: &PublicJwk,
-    document: &VerifiedDocument,
-    validity: Validity,
-    salts: &[[u8; 16]],
-    profile: &crate::claim_profile::ClaimProfile,
-) -> Result<String, &'static str> {
+
+pub fn issue_sd_jwt(request: SdJwtIssueRequest<'_>) -> Result<String, &'static str> {
+    let default_profile = crate::claim_profile::ClaimProfile::default();
+    let profile = request.profile.unwrap_or(&default_profile);
+    let (header, validity) = if let Some(trust) = request.trust {
+        let (_, deadline) = crate::credential_certificate::verify(
+            trust,
+            &PublicJwk::from_key(request.key.verifying_key()),
+            crate::credential_certificate::Purpose::SdJwt,
+            request.validity.issued_at(),
+        )?;
+        let validity = request.validity.limit(request.document, deadline)?;
+        (
+            json!({"typ":"dc+sd-jwt","alg":"ES256","kid":request.kid,"x5c":trust.chain}),
+            validity,
+        )
+    } else {
+        (
+            json!({"typ":"dc+sd-jwt","alg":"ES256","kid":request.kid}),
+            request.validity,
+        )
+    };
     // Rebind even a validity constructed for another document to this document's expiry.
-    let validity = validity.limit(document, u64::MAX)?;
+    let validity = validity.limit(request.document, u64::MAX)?;
     let now = validity.issued_at;
-    holder.verifying_key()?;
-    let a = &document.attributes;
-    let claims = profile.values(document, validity.evaluated_at());
+    request.holder.verifying_key()?;
+    let a = &request.document.attributes;
+    let claims = profile.values(request.document, validity.evaluated_at());
     if claims.is_empty() {
         return Err("no_issuable_claims");
     }
@@ -493,13 +441,13 @@ fn issue_with_header(
         .iter()
         .any(|(name, _)| crate::claim_profile::is_age_claim(name))
         .then_some(validity.evaluated_at());
-    let evidence = crate::claim_profile::evidence_metadata(document, predicate_at);
-    if salts.len() != claims.len() {
+    let evidence = crate::claim_profile::evidence_metadata(request.document, predicate_at);
+    if request.salts.len() != claims.len() {
         return Err("invalid_salts");
     }
     let mut disclosures = Vec::new();
     let mut hashes = Vec::new();
-    for ((name, value), salt) in claims.into_iter().zip(salts) {
+    for ((name, value), salt) in claims.into_iter().zip(request.salts) {
         let disclosure = B64.encode(
             serde_json::to_vec(&json!([B64.encode(salt), name, value]))
                 .map_err(|_| "invalid_json")?,
@@ -508,9 +456,9 @@ fn issue_with_header(
         disclosures.push(disclosure);
     }
     let token = sign_jwt(
-        key,
+        request.key,
         header,
-        json!({"iss":issuer,"iat":now,"exp":validity.expires_at,"vct":format!("{issuer}/types/linked-document"),"cnf":{"jwk":holder},"_sd_alg":"sha-256","_sd":hashes,"document_type":a.document_type,"evidence":evidence}),
+        json!({"iss":request.issuer,"iat":now,"exp":validity.expires_at,"vct":format!("{}/types/linked-document", request.issuer),"cnf":{"jwk":request.holder},"_sd_alg":"sha-256","_sd":hashes,"document_type":a.document_type,"evidence":evidence}),
     )?;
     Ok(format!("{token}~{}~", disclosures.join("~")))
 }

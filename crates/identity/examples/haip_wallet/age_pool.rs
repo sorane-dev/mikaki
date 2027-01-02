@@ -27,17 +27,17 @@ pub(super) fn run(first: Value, input: &mut impl BufRead) -> Result<(), Error> {
         mdoc::CONFIGURATION => "mso_mdoc",
         _ => return Err("invalid configuration".into()),
     };
-    let mut auth = Authorization::new_pending_holder(
+    let mut auth = Authorization::new_pending_holder(AuthorizationParams {
         issuer,
-        field(&first, "client")?,
-        field(&first, "callback")?,
+        client: field(&first, "client")?,
+        callback: field(&first, "callback")?,
         configuration,
-        entropy(),
-        entropy(),
-        instance.public()?,
-        dpop.public()?,
-        now(),
-    )?;
+        state_entropy: entropy(),
+        verifier_entropy: entropy(),
+        instance: instance.public()?,
+        dpop: dpop.public()?,
+        now: now(),
+    })?;
     auth.request_age_pool(budget.clone(), now())?;
     let policies: Vec<AttesterTrust> = serde_json::from_value(first["client_trust"].clone())?;
     let trust: Trust = serde_json::from_value(first["key_trust"].clone())?;

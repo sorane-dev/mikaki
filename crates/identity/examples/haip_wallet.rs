@@ -10,7 +10,7 @@ use mikaki_identity::{
     key_attestation::Trust,
     mdoc,
     presentation::{self, VerifierRegistration},
-    wallet_authorization::{Authorization, Signer},
+    wallet_authorization::{Authorization, AuthorizationParams, Signer},
 };
 use p256::ecdsa::{Signature, SigningKey, signature::Signer as _};
 use p256::elliptic_curve::Generate;
@@ -85,17 +85,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let instance = Key(SigningKey::generate_from_rng(&mut UnwrapErr(SysRng)));
     let dpop = Key(SigningKey::generate_from_rng(&mut UnwrapErr(SysRng)));
     let holder = Key(SigningKey::generate_from_rng(&mut UnwrapErr(SysRng)));
-    let mut auth = Authorization::new_pending_holder(
-        field(&first, "issuer")?,
-        field(&first, "client")?,
-        field(&first, "callback")?,
-        field(&first, "configuration")?,
-        entropy(),
-        entropy(),
-        instance.public()?,
-        dpop.public()?,
-        now(),
-    )?;
+    let mut auth = Authorization::new_pending_holder(AuthorizationParams {
+        issuer: field(&first, "issuer")?,
+        client: field(&first, "client")?,
+        callback: field(&first, "callback")?,
+        configuration: field(&first, "configuration")?,
+        state_entropy: entropy(),
+        verifier_entropy: entropy(),
+        instance: instance.public()?,
+        dpop: dpop.public()?,
+        now: now(),
+    })?;
     let policies: Vec<AttesterTrust> = serde_json::from_value(first["client_trust"].clone())?;
     let trust: Trust = serde_json::from_value(first["key_trust"].clone())?;
     trust.validate()?;

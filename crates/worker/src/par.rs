@@ -407,13 +407,15 @@ pub(super) async fn route(
     };
     let (assertion, reservation) = match super::verify_and_accept_client_assertion(
         &db,
-        &parsed.client_id,
-        &parsed.compact,
-        &audience,
-        &endpoint,
-        fapi,
-        now,
-        &policy,
+        super::ClientAssertionContext {
+            client_id: &parsed.client_id,
+            compact: &parsed.compact,
+            audience: &audience,
+            endpoint: &endpoint,
+            fapi,
+            now,
+            policy: &policy,
+        },
         &mut super::WorkersCryptoRandom,
     )
     .await

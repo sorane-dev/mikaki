@@ -1595,8 +1595,8 @@ fn mint_and_encrypt_credentials(
             WorkersCryptoRandom.fill(salt).map_err(|_| server_error())?;
         }
         let credential = Zeroizing::new(
-            match (params.certificate, params.signing_trust) {
-                (Some(cert), _) => mdoc::issue_with_profile(
+            match params.certificate {
+                Some(cert) => mdoc::issue_with_profile(
                     params.key,
                     cert,
                     holder,
@@ -1605,27 +1605,17 @@ fn mint_and_encrypt_credentials(
                     &salts,
                     &profile,
                 ),
-                (None, Some(trust)) => issuance::issue_with_certificate_trust_and_profile(
-                    params.key,
-                    params.kid,
-                    params.iss,
+                None => issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+                    key: params.key,
+                    kid: params.kid,
+                    issuer: params.iss,
                     holder,
-                    params.document,
-                    params.validity,
-                    &salts,
-                    trust,
-                    &profile,
-                ),
-                (None, None) => issuance::issue_with_profile(
-                    params.key,
-                    params.kid,
-                    params.iss,
-                    holder,
-                    params.document,
-                    params.validity,
-                    &salts,
-                    &profile,
-                ),
+                    document: params.document,
+                    validity: params.validity,
+                    salts: &salts,
+                    trust: params.signing_trust,
+                    profile: Some(&profile),
+                }),
             }
             .map_err(|_| server_error())?,
         );

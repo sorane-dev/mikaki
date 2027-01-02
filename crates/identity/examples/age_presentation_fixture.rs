@@ -67,16 +67,17 @@ fn main() {
     let sd = if let Some(input) = &input {
         input["sd"].as_str().unwrap().to_string()
     } else {
-        issuance::issue_with_profile(
-            &signer,
-            "fixture-issuer",
+        issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+            key: &signer,
+            kid: "fixture-issuer",
             issuer,
-            &holder_jwk,
-            &document,
+            holder: &holder_jwk,
+            document: &document,
             validity,
-            &[[1; 16], [2; 16]],
-            &profile,
-        )
+            salts: &[[1; 16], [2; 16]],
+            trust: None,
+            profile: Some(&profile),
+        })
         .unwrap()
     };
     let m = if let Some(input) = &input {

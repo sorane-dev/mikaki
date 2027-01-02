@@ -261,16 +261,17 @@ fn sd_jwt_x5c_receipt_uses_pinned_key_and_caps_expiry_at_signer_certificate_end(
         verify(&trust, &public, Purpose::SdJwt, time).unwrap().1,
         end
     );
-    let token = issuance::issue_with_certificate_trust(
-        &key,
-        "issuer",
-        "https://issuer.example",
-        &holder,
-        &doc,
-        Validity::new(&doc, time, u64::MAX).unwrap(),
-        &[[1; 16]; 4],
-        &trust,
-    )
+    let token = issuance::issue_sd_jwt(issuance::SdJwtIssueRequest {
+        key: &key,
+        kid: "issuer",
+        issuer: "https://issuer.example",
+        holder: &holder,
+        document: &doc,
+        validity: Validity::new(&doc, time, u64::MAX).unwrap(),
+        salts: &[[1; 16]; 4],
+        trust: Some(&trust),
+        profile: None,
+    })
     .unwrap();
     let claims = issuance::verify_receipt(
         &token,
