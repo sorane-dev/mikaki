@@ -20,17 +20,28 @@ pub(super) fn random_secret(random: &mut WorkersCryptoRandom) -> worker::Result<
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct LoginStart<'a> {
+    pub issuer: &'a str,
+    pub client_id: &'a str,
+    pub redirect_uri: &'a str,
+    pub state: Option<&'a str>,
+    pub review_required: bool,
+    pub requested_scope: &'a str,
+}
+
 pub(super) async fn start(
     request: &worker::Request,
     db: &worker::d1::D1Database,
-    issuer: &str,
-    client_id: &str,
-    redirect_uri: &str,
-    state: Option<&str>,
-    review_required: bool,
-    requested_scope: &str,
+    params: LoginStart<'_>,
 ) -> worker::Result<worker::Response> {
+    let LoginStart {
+        issuer,
+        client_id,
+        redirect_uri,
+        state,
+        review_required,
+        requested_scope,
+    } = params;
     let mut random = WorkersCryptoRandom;
     let tx = random_secret(&mut random)?;
     let browser = random_secret(&mut random)?;
