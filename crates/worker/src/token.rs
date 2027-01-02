@@ -1200,11 +1200,7 @@ pub(super) async fn issue_token_response(
     let fapi = fapi2_deployment(env)?;
     let normal_secret_basic = normal_secret_basic_enabled(env)?;
     let access_client = access_secret_client(env)?;
-    let now_ms = js_sys::Date::now();
-    if !now_ms.is_finite() || now_ms < 0.0 {
-        return Err(worker::Error::RustError("server_error".into()));
-    }
-    let now = (now_ms / 1000.0).floor() as u64;
+    let now = now_seconds().ok_or_else(|| worker::Error::RustError("server_error".into()))?;
     let mut random = WorkersCryptoRandom;
     let dpop_proof = if let Some(compact) = request.headers().get("dpop")? {
         Some(

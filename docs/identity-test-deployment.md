@@ -1,5 +1,23 @@
 # Identity test-deployment checkpoint
 
+## Approved single-card renewal — 2027-01-02
+
+This renewal extends the same one-card `mikaki_test` / `age_over_18` policy
+(`4f165687b442164881e40b9f2d06a50a3b6e7ddeb45844fbdb7ab604dd9ee6ff`) by changing
+only `not_after`. The approved deadline is `2027-01-08T06:33:09Z`
+(2027-01-08 15:33:09 JST, Unix `1799389989`), bounded by the 2027-01-01 HAIP
+LabPKI CRL snapshots (`#426`, `IDENTITY_HAIP_POLICY_SHA256`
+`8cf72cfa3c4734447c7c29210e90eaf5dff328b148385268c63ece889cdf11b0`). The new
+compact policy SHA-256 is
+`ff4691b9fca604490c72fc01c4427e7a6bd309a29e80c4cc009a68643fefb57f`.
+
+The preceding approval expired on `2026-11-25T23:07:30Z`. The operator approved
+this exact extension on `2027-01-02`. The card key, identity, document type,
+original `not_before`, and one-card scope are unchanged. Secret provisioning in
+GitHub `production` (`IDENTITY_TRUSTED_KEYS`), source-bound deployment, and
+production smoke remain tracked separately by CI promotion evidence
+(`CODE-PRIN-02`).
+
 ## Approved single-card renewal — 2026-11-20
 
 This proposal renews the same one-card `mikaki_test` / `age_over_18` policy

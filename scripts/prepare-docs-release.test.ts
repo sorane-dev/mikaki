@@ -187,7 +187,7 @@ test('Docs archive verifier and extractor accept valid USTAR archives and reject
   }
 });
 
-test('Docs bundle staging excludes Wrangler README.md and rejects unexpected bundle members', async () => {
+test('Docs bundle staging excludes Wrangler README.md and worker.js.map and rejects unexpected bundle members', async () => {
   const root = await mkdtemp(join(tmpdir(), 'mikaki-docs-stage-test-'));
   const source = { commit: 'c'.repeat(40), clean: true };
   try {
@@ -203,6 +203,7 @@ test('Docs bundle staging excludes Wrangler README.md and rejects unexpected bun
     await mkdir(dryRunDir, { recursive: true });
     await writeFile(join(dryRunDir, 'worker.js'), 'export default {};\n');
     await writeFile(join(dryRunDir, 'README.md'), 'Wrangler dry-run notes\n');
+    await writeFile(join(dryRunDir, 'worker.js.map'), '{"version":3}\n');
 
     await stageDocsBundle(dryRunDir, join(root, 'artifacts/docs-promotion/bundle'));
     await recordDocsReleaseManifest(root, source);

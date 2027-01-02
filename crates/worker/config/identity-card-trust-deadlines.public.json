@@ -20,6 +20,10 @@
     {
       "policy_sha256": "071b4f143a8747ddb8d1e05dd6e65a9f6c865603c416f7f79570146cf3883f08",
       "valid_until": 1795648050
+    },
+    {
+      "policy_sha256": "ff4691b9fca604490c72fc01c4427e7a6bd309a29e80c4cc009a68643fefb57f",
+      "valid_until": 1799389989
     }
   ]
 }
