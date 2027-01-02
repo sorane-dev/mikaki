@@ -83,6 +83,8 @@ jobs:
           npm run check:ui
           npm run check:worker-ui
           npm run check:product-sources
+          npm run check:test-targets
+          npm run test:test-targets
           npm run check:service-authority
           npm run check:work-checkpoint
           npm run check:i18n
