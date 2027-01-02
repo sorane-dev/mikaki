@@ -9,6 +9,7 @@ import {
   docsReleaseSourcePaths,
   extractDocsReleaseArchive,
   recordDocsReleaseManifest,
+  stageDocsBundle,
   verifyDocsRelease,
   verifyDocsReleaseArchive,
 } from './prepare-docs-release.ts';
@@ -181,6 +182,66 @@ test('Docs archive verifier and extractor accept valid USTAR archives and reject
     } finally {
       await rm(redirectedRoot, { recursive: true, force: true });
     }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Docs bundle staging excludes Wrangler README.md and rejects unexpected bundle members', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'mikaki-docs-stage-test-'));
+  const source = { commit: 'c'.repeat(40), clean: true };
+  try {
+    for (const [index, path] of [
+      ...docsReleaseSourcePaths,
+      'apps/mikaki-docs/dist/index.html',
+    ].entries()) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), `fixture-${index}`);
+    }
+
+    const dryRunDir = join(root, 'dry-run-ok');
+    await mkdir(dryRunDir, { recursive: true });
+    await writeFile(join(dryRunDir, 'worker.js'), 'export default {};\n');
+    await writeFile(join(dryRunDir, 'README.md'), 'Wrangler dry-run notes\n');
+
+    await stageDocsBundle(dryRunDir, join(root, 'artifacts/docs-promotion/bundle'));
+    await recordDocsReleaseManifest(root, source);
+    await verifyDocsRelease(root, source);
+
+    const archive = join(root, 'staged.tar.gz');
+    execFileSync(
+      'tar',
+      [
+        '--format=ustar',
+        '-C',
+        root,
+        '-czf',
+        archive,
+        'artifacts/docs-promotion',
+        'apps/mikaki-docs/dist',
+      ],
+      { env: { ...process.env, COPYFILE_DISABLE: '1' }, stdio: 'pipe' },
+    );
+    await verifyDocsReleaseArchive(root, archive, source);
+
+    // Unfiltered extra files in bundle/ must fail verifyDocsRelease immediately.
+    await writeFile(join(root, 'artifacts/docs-promotion/bundle/README.md'), 'stray');
+    await assert.rejects(verifyDocsRelease(root, source), /contain only worker\.js/);
+
+    // Unexpected JS chunks or symlinks in Wrangler output must fail closed.
+    const unexpectedDir = join(root, 'dry-run-extra');
+    await mkdir(unexpectedDir, { recursive: true });
+    await writeFile(join(unexpectedDir, 'worker.js'), 'export default {};\n');
+    await writeFile(join(unexpectedDir, 'chunk.js'), 'export const x = 1;\n');
+    await assert.rejects(
+      stageDocsBundle(unexpectedDir, join(root, 'out-extra')),
+      /Unexpected Docs bundle output: chunk\.js/,
+    );
+
+    const symlinkDir = join(root, 'dry-run-symlink');
+    await mkdir(symlinkDir, { recursive: true });
+    await symlink(join(dryRunDir, 'worker.js'), join(symlinkDir, 'worker.js'));
+    await assert.rejects(stageDocsBundle(symlinkDir, join(root, 'out-symlink')), /Symlink/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
