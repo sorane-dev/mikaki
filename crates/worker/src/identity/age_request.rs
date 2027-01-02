@@ -364,7 +364,16 @@ pub(crate) async fn userinfo(
             return refused();
         }
         let compact = signer
-            .sign_userinfo(&issuer, sub, &row.client_id, at, expiry, &linked)
+            .sign_userinfo(
+                &mikaki_oidc::UserInfoPayload {
+                    issuer: &issuer,
+                    subject: sub,
+                    audience: &row.client_id,
+                    issued_at: at,
+                    expires_at: expiry,
+                },
+                &linked,
+            )
             .await?;
         (compact.into_bytes(), "application/jwt", expiry)
     } else if let Ok(request) = VerifiedClaimsRequest::parse(row.request_json.as_bytes()) {
@@ -397,11 +406,13 @@ pub(crate) async fn userinfo(
         if accept_jwt {
             let compact = signer
                 .sign_verified_claims_userinfo(
-                    &issuer,
-                    sub,
-                    &row.client_id,
-                    at,
-                    expiry,
+                    &mikaki_oidc::UserInfoPayload {
+                        issuer: &issuer,
+                        subject: sub,
+                        audience: &row.client_id,
+                        issued_at: at,
+                        expires_at: expiry,
+                    },
                     projected.verified_claims(),
                 )
                 .await?;

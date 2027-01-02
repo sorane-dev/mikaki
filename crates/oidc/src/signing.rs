@@ -220,66 +220,69 @@ pub struct LogoutTokenSigningInput {
     signing_input: String,
 }
 
+/// Typed claims input for ID Token signing.
+/// Callers supplying `verified_email` must independently bind that address to
+/// the active account, requested scope, client policy, and owner consent.
+#[derive(Clone, Copy, Debug)]
+pub struct IdTokenPayload<'a> {
+    pub issuer: &'a str,
+    pub subject: &'a str,
+    pub audience: &'a str,
+    pub sid: &'a str,
+    pub nonce: Option<&'a str>,
+    pub auth_time: u64,
+    pub issued_at: u64,
+    pub expires_at: u64,
+    pub verified_email: Option<&'a str>,
+}
+
+/// Typed claims input for Back-Channel Logout Token signing.
+#[derive(Clone, Copy, Debug)]
+pub struct LogoutTokenPayload<'a> {
+    pub issuer: &'a str,
+    pub audience: &'a str,
+    pub subject: &'a str,
+    pub sid: &'a str,
+    pub jti: &'a str,
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
+
+/// Typed claims input for signed UserInfo JWT responses.
+#[derive(Clone, Copy, Debug)]
+pub struct UserInfoPayload<'a> {
+    pub issuer: &'a str,
+    pub subject: &'a str,
+    pub audience: &'a str,
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
+
 /// Signed custom UserInfo with a bounded lifetime and an explicit RP audience.
 pub struct UserInfoSigningInput(IdTokenSigningInput);
 impl UserInfoSigningInput {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         algorithm: &'static str,
         kid: &str,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &UserInfoPayload<'_>,
         linked: &serde_json::Value,
     ) -> Result<Self, InvalidIdTokenClaims> {
-        Self::new_with_claim(
-            algorithm,
-            kid,
-            issuer,
-            subject,
-            audience,
-            issued_at,
-            expires_at,
-            "mikaki_linked_document",
-            linked,
-        )
+        Self::new_with_claim(algorithm, kid, payload, "mikaki_linked_document", linked)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn new_verified_claims(
         algorithm: &'static str,
         kid: &str,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &UserInfoPayload<'_>,
         verified_claims: &serde_json::Value,
     ) -> Result<Self, InvalidIdTokenClaims> {
-        Self::new_with_claim(
-            algorithm,
-            kid,
-            issuer,
-            subject,
-            audience,
-            issued_at,
-            expires_at,
-            "verified_claims",
-            verified_claims,
-        )
+        Self::new_with_claim(algorithm, kid, payload, "verified_claims", verified_claims)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn new_with_claim(
         algorithm: &'static str,
         kid: &str,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &UserInfoPayload<'_>,
         claim_name: &'static str,
         claim_value: &serde_json::Value,
     ) -> Result<Self, InvalidIdTokenClaims> {
@@ -287,15 +290,15 @@ impl UserInfoSigningInput {
             || kid.is_empty()
             || kid.len() > 128
             || kid.bytes().any(|b| b.is_ascii_control())
-            || !issuer.starts_with("https://")
-            || issuer.len() > 2048
-            || subject.is_empty()
-            || subject.len() > 255
-            || audience.is_empty()
-            || audience.len() > 128
-            || issued_at == 0
-            || expires_at <= issued_at
-            || expires_at - issued_at > 300
+            || !payload.issuer.starts_with("https://")
+            || payload.issuer.len() > 2048
+            || payload.subject.is_empty()
+            || payload.subject.len() > 255
+            || payload.audience.is_empty()
+            || payload.audience.len() > 128
+            || payload.issued_at == 0
+            || payload.expires_at <= payload.issued_at
+            || payload.expires_at - payload.issued_at > 300
             || !claim_value.is_object()
         {
             return Err(InvalidIdTokenClaims);
@@ -306,14 +309,14 @@ impl UserInfoSigningInput {
             typ: "JWT",
         })
         .map_err(|_| InvalidIdTokenClaims)?;
-        let mut payload = serde_json::Map::new();
-        payload.insert("iss".into(), serde_json::json!(issuer));
-        payload.insert("sub".into(), serde_json::json!(subject));
-        payload.insert("aud".into(), serde_json::json!(audience));
-        payload.insert("iat".into(), serde_json::json!(issued_at));
-        payload.insert("exp".into(), serde_json::json!(expires_at));
-        payload.insert(claim_name.into(), claim_value.clone());
-        let claims = serde_json::to_vec(&serde_json::Value::Object(payload))
+        let mut claims_map = serde_json::Map::new();
+        claims_map.insert("iss".into(), serde_json::json!(payload.issuer));
+        claims_map.insert("sub".into(), serde_json::json!(payload.subject));
+        claims_map.insert("aud".into(), serde_json::json!(payload.audience));
+        claims_map.insert("iat".into(), serde_json::json!(payload.issued_at));
+        claims_map.insert("exp".into(), serde_json::json!(payload.expires_at));
+        claims_map.insert(claim_name.into(), claim_value.clone());
+        let claims = serde_json::to_vec(&serde_json::Value::Object(claims_map))
             .map_err(|_| InvalidIdTokenClaims)?;
         if claims.len() > 8192 {
             return Err(InvalidIdTokenClaims);
@@ -332,35 +335,28 @@ impl UserInfoSigningInput {
 }
 
 impl LogoutTokenSigningInput {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         algorithm: &'static str,
         kid: &str,
-        issuer: &str,
-        audience: &str,
-        subject: &str,
-        sid: &str,
-        jti: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &LogoutTokenPayload<'_>,
     ) -> Result<Self, InvalidIdTokenClaims> {
         if !["ES256", "RS256"].contains(&algorithm)
             || kid.is_empty()
             || kid.len() > 128
             || kid.bytes().any(|byte| byte.is_ascii_control())
-            || !issuer.starts_with("https://")
-            || issuer.len() > 2048
-            || audience.is_empty()
-            || audience.len() > 255
-            || subject.is_empty()
-            || subject.len() > 255
-            || sid.is_empty()
-            || sid.len() > 128
-            || jti.is_empty()
-            || jti.len() > 128
-            || issued_at == 0
-            || expires_at <= issued_at
-            || expires_at - issued_at > 300
+            || !payload.issuer.starts_with("https://")
+            || payload.issuer.len() > 2048
+            || payload.audience.is_empty()
+            || payload.audience.len() > 255
+            || payload.subject.is_empty()
+            || payload.subject.len() > 255
+            || payload.sid.is_empty()
+            || payload.sid.len() > 128
+            || payload.jti.is_empty()
+            || payload.jti.len() > 128
+            || payload.issued_at == 0
+            || payload.expires_at <= payload.issued_at
+            || payload.expires_at - payload.issued_at > 300
         {
             return Err(InvalidIdTokenClaims);
         }
@@ -371,13 +367,13 @@ impl LogoutTokenSigningInput {
         })
         .map_err(|_| InvalidIdTokenClaims)?;
         let claims = serde_json::to_vec(&LogoutTokenClaims {
-            iss: issuer,
-            aud: audience,
-            iat: issued_at,
-            exp: expires_at,
-            jti,
-            sub: subject,
-            sid,
+            iss: payload.issuer,
+            aud: payload.audience,
+            iat: payload.issued_at,
+            exp: payload.expires_at,
+            jti: payload.jti,
+            sub: payload.subject,
+            sid: payload.sid,
             events: std::collections::BTreeMap::from([(
                 "http://schemas.openid.net/event/backchannel-logout",
                 serde_json::json!({}),
@@ -601,71 +597,20 @@ impl P256TokenSigner {
             && point.y().is_some_and(|actual| actual.as_slice() == y)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn sign_id_token(
         &self,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        sid: &str,
-        nonce: Option<&str>,
-        auth_time: u64,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &IdTokenPayload<'_>,
     ) -> Result<String, InvalidIdTokenClaims> {
-        if !issuer.starts_with("https://")
-            || issuer.len() > 2048
-            || subject.is_empty()
-            || audience.is_empty()
-            || sid.is_empty()
-            || issued_at == 0
-            || expires_at <= issued_at
-            || auth_time > issued_at
-        {
-            return Err(InvalidIdTokenClaims);
-        }
-        let header = serde_json::to_vec(&ProtectedHeader {
-            alg: "ES256",
-            kid: &self.kid,
-            typ: "JWT",
-        })
-        .map_err(|_| InvalidIdTokenClaims)?;
-        let claims = serde_json::to_vec(&IdTokenClaims {
-            iss: issuer,
-            sub: subject,
-            aud: audience,
-            iat: issued_at,
-            exp: expires_at,
-            nonce,
-            sid,
-            auth_time,
-            acr: PASSKEY_UV_ACR,
-            email: None,
-            email_verified: None,
-        })
-        .map_err(|_| InvalidIdTokenClaims)?;
-        let signing_input = format!("{}.{}", B64.encode(header), B64.encode(claims));
-        let signature: Signature = self.key.sign(signing_input.as_bytes());
-        Ok(format!(
-            "{signing_input}.{}",
-            B64.encode(signature.to_bytes())
-        ))
+        let input = IdTokenSigningInput::new("ES256", &self.kid, payload)?;
+        let signature: Signature = self.key.sign(input.as_bytes());
+        input.finish(&signature.to_bytes())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn sign_logout_token(
         &self,
-        issuer: &str,
-        audience: &str,
-        subject: &str,
-        sid: &str,
-        jti: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &LogoutTokenPayload<'_>,
     ) -> Result<String, InvalidIdTokenClaims> {
-        let input = LogoutTokenSigningInput::new(
-            "ES256", &self.kid, issuer, audience, subject, sid, jti, issued_at, expires_at,
-        )?;
+        let input = LogoutTokenSigningInput::new("ES256", &self.kid, payload)?;
         let signature: Signature = self.key.sign(input.as_bytes());
         input.finish(&signature.to_bytes())
     }
@@ -757,54 +702,24 @@ impl RsaPrivateTokenKey {
 }
 
 impl IdTokenSigningInput {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         algorithm: &'static str,
         kid: &str,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        sid: &str,
-        nonce: Option<&str>,
-        auth_time: u64,
-        issued_at: u64,
-        expires_at: u64,
-    ) -> Result<Self, InvalidIdTokenClaims> {
-        Self::new_with_verified_email(
-            algorithm, kid, issuer, subject, audience, sid, nonce, auth_time, issued_at,
-            expires_at, None,
-        )
-    }
-
-    /// Callers must independently bind this verified address to the active
-    /// account, requested scope, client policy and owner consent at issuance.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_with_verified_email(
-        algorithm: &'static str,
-        kid: &str,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        sid: &str,
-        nonce: Option<&str>,
-        auth_time: u64,
-        issued_at: u64,
-        expires_at: u64,
-        email: Option<&str>,
+        payload: &IdTokenPayload<'_>,
     ) -> Result<Self, InvalidIdTokenClaims> {
         if !["ES256", "RS256"].contains(&algorithm)
             || kid.is_empty()
             || kid.len() > 128
             || kid.bytes().any(|byte| byte.is_ascii_control())
-            || !issuer.starts_with("https://")
-            || issuer.len() > 2048
-            || subject.is_empty()
-            || audience.is_empty()
-            || sid.is_empty()
-            || issued_at == 0
-            || expires_at <= issued_at
-            || auth_time > issued_at
-            || email.is_some_and(|value| {
+            || !payload.issuer.starts_with("https://")
+            || payload.issuer.len() > 2048
+            || payload.subject.is_empty()
+            || payload.audience.is_empty()
+            || payload.sid.is_empty()
+            || payload.issued_at == 0
+            || payload.expires_at <= payload.issued_at
+            || payload.auth_time > payload.issued_at
+            || payload.verified_email.is_some_and(|value| {
                 value.is_empty()
                     || value.len() > 254
                     || value
@@ -821,17 +736,17 @@ impl IdTokenSigningInput {
         })
         .map_err(|_| InvalidIdTokenClaims)?;
         let claims = serde_json::to_vec(&IdTokenClaims {
-            iss: issuer,
-            sub: subject,
-            aud: audience,
-            iat: issued_at,
-            exp: expires_at,
-            nonce,
-            sid,
-            auth_time,
+            iss: payload.issuer,
+            sub: payload.subject,
+            aud: payload.audience,
+            iat: payload.issued_at,
+            exp: payload.expires_at,
+            nonce: payload.nonce,
+            sid: payload.sid,
+            auth_time: payload.auth_time,
             acr: PASSKEY_UV_ACR,
-            email,
-            email_verified: email.map(|_| true),
+            email: payload.verified_email,
+            email_verified: payload.verified_email.map(|_| true),
         })
         .map_err(|_| InvalidIdTokenClaims)?;
         Ok(Self {
@@ -925,18 +840,20 @@ mod tests {
     #[test]
     fn verified_email_claims_are_paired_and_optional() {
         let build = |email| {
-            IdTokenSigningInput::new_with_verified_email(
+            IdTokenSigningInput::new(
                 "ES256",
                 "key",
-                "https://issuer.example",
-                "sub",
-                "rp",
-                "sid",
-                None,
-                10,
-                11,
-                12,
-                email,
+                &IdTokenPayload {
+                    issuer: "https://issuer.example",
+                    subject: "sub",
+                    audience: "rp",
+                    sid: "sid",
+                    nonce: None,
+                    auth_time: 10,
+                    issued_at: 11,
+                    expires_at: 12,
+                    verified_email: email,
+                },
             )
         };
         let claims = |input: IdTokenSigningInput| {
@@ -1122,31 +1039,19 @@ mod tests {
                 .is_err()
         );
         let signer = P256TokenSigner::from_private_jwk(&private_jwk).unwrap();
-        let token = signer
-            .sign_id_token(
-                "https://issuer.example",
-                "subject",
-                "client",
-                "sid",
-                Some("nonce"),
-                10,
-                11,
-                12,
-            )
-            .unwrap();
-        let native_input = IdTokenSigningInput::new(
-            "ES256",
-            runtime.kid(),
-            "https://issuer.example",
-            "subject",
-            "client",
-            "sid",
-            Some("nonce"),
-            10,
-            11,
-            12,
-        )
-        .unwrap();
+        let id_payload = IdTokenPayload {
+            issuer: "https://issuer.example",
+            subject: "subject",
+            audience: "client",
+            sid: "sid",
+            nonce: Some("nonce"),
+            auth_time: 10,
+            issued_at: 11,
+            expires_at: 12,
+            verified_email: None,
+        };
+        let token = signer.sign_id_token(&id_payload).unwrap();
+        let native_input = IdTokenSigningInput::new("ES256", runtime.kid(), &id_payload).unwrap();
         assert_eq!(
             native_input.as_bytes(),
             token.rsplit_once('.').unwrap().0.as_bytes()
@@ -1159,18 +1064,20 @@ mod tests {
     #[test]
     fn id_token_optional_verified_email_is_explicit_and_bounded() {
         fn claims(email: Option<&str>) -> Result<serde_json::Value, InvalidIdTokenClaims> {
-            let input = IdTokenSigningInput::new_with_verified_email(
+            let input = IdTokenSigningInput::new(
                 "ES256",
                 "key",
-                "https://issuer.example",
-                "sub",
-                "client",
-                "sid",
-                None,
-                10,
-                11,
-                12,
-                email,
+                &IdTokenPayload {
+                    issuer: "https://issuer.example",
+                    subject: "sub",
+                    audience: "client",
+                    sid: "sid",
+                    nonce: None,
+                    auth_time: 10,
+                    issued_at: 11,
+                    expires_at: 12,
+                    verified_email: email,
+                },
             )?;
             let encoded = std::str::from_utf8(input.as_bytes())
                 .unwrap()
@@ -1193,34 +1100,21 @@ mod tests {
 
     #[test]
     fn rs256_jws_input_requires_a_modulus_sized_signature() {
-        let input = IdTokenSigningInput::new(
-            "RS256",
-            "op-1",
-            "https://issuer.example",
-            "sub",
-            "client",
-            "sid",
-            Some("nonce"),
-            10,
-            11,
-            12,
-        )
-        .unwrap();
+        let payload = IdTokenPayload {
+            issuer: "https://issuer.example",
+            subject: "sub",
+            audience: "client",
+            sid: "sid",
+            nonce: Some("nonce"),
+            auth_time: 10,
+            issued_at: 11,
+            expires_at: 12,
+            verified_email: None,
+        };
+        let input = IdTokenSigningInput::new("RS256", "op-1", &payload).unwrap();
         assert_eq!(input.algorithm(), "RS256");
         assert!(input.finish(&[0u8; 255]).is_err());
-        let input = IdTokenSigningInput::new(
-            "RS256",
-            "op-1",
-            "https://issuer.example",
-            "sub",
-            "client",
-            "sid",
-            Some("nonce"),
-            10,
-            11,
-            12,
-        )
-        .unwrap();
+        let input = IdTokenSigningInput::new("RS256", "op-1", &payload).unwrap();
         let token = input.finish(&[0u8; 256]).unwrap();
         assert_eq!(token.split('.').count(), 3);
     }
@@ -1237,7 +1131,15 @@ mod tests {
         });
         let signer = P256TokenSigner::from_private_jwk(&private.to_string()).unwrap();
         let token = signer
-            .sign_logout_token("https://issuer.example", "rp", "sub", "sid", "jti", 10, 310)
+            .sign_logout_token(&LogoutTokenPayload {
+                issuer: "https://issuer.example",
+                audience: "rp",
+                subject: "sub",
+                sid: "sid",
+                jti: "jti",
+                issued_at: 10,
+                expires_at: 310,
+            })
             .unwrap();
         let parts: Vec<_> = token.split('.').collect();
         assert_eq!(parts.len(), 3);
@@ -1269,17 +1171,15 @@ mod tests {
             },
             "claims": { "age_over_18": true }
         });
-        let input = UserInfoSigningInput::new_verified_claims(
-            "ES256",
-            "op-1",
-            "https://issuer.example",
-            "sub-1",
-            "rp-1",
-            100,
-            400,
-            &vc,
-        )
-        .unwrap();
+        let valid_payload = UserInfoPayload {
+            issuer: "https://issuer.example",
+            subject: "sub-1",
+            audience: "rp-1",
+            issued_at: 100,
+            expires_at: 400,
+        };
+        let input = UserInfoSigningInput::new_verified_claims("ES256", "op-1", &valid_payload, &vc)
+            .unwrap();
         let token = input.finish(&[0u8; 64]).unwrap();
         let parts: Vec<_> = token.split('.').collect();
         let header: serde_json::Value =
@@ -1300,11 +1200,10 @@ mod tests {
             UserInfoSigningInput::new_verified_claims(
                 "ES256",
                 "op-1",
-                "https://issuer.example",
-                "sub-1",
-                "rp-1",
-                100,
-                401,
+                &UserInfoPayload {
+                    expires_at: 401,
+                    ..valid_payload
+                },
                 &vc,
             )
             .is_err()
@@ -1313,11 +1212,7 @@ mod tests {
             UserInfoSigningInput::new_verified_claims(
                 "ES256",
                 "op-1",
-                "https://issuer.example",
-                "sub-1",
-                "rp-1",
-                100,
-                400,
+                &valid_payload,
                 &serde_json::json!("not-an-object"),
             )
             .is_err()

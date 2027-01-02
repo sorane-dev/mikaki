@@ -489,21 +489,7 @@ impl ConsentRecord {
         let id = Id::parse(&input.id)?;
         let client_id = Id::parse(&input.client_id)?;
         let workload_id = Id::parse(&input.workload_id)?;
-        let digest = Self::compute_digest(
-            CONSENT_SCHEMA_VERSION,
-            &id,
-            &session.id,
-            session.epoch,
-            environment.policy_revision,
-            &client_id,
-            &workload_id,
-            &input.presentation,
-            &input.requested_details,
-            &input.approved_details,
-            environment.now,
-            input.expires_at,
-        );
-        Ok(Self {
+        let mut record = Self {
             schema_version: CONSENT_SCHEMA_VERSION,
             id,
             owner: session.id.clone(),
@@ -516,40 +502,28 @@ impl ConsentRecord {
             approved_details: input.approved_details,
             recorded_at: environment.now,
             expires_at: input.expires_at,
-            digest,
-        })
+            digest: Digest([0; 32]),
+        };
+        record.digest = record.compute_digest();
+        Ok(record)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn compute_digest(
-        schema_version: u64,
-        id: &Id,
-        owner: &Id,
-        owner_epoch: u64,
-        policy_revision: u64,
-        client_id: &Id,
-        workload_id: &Id,
-        presentation: &ConsentPresentation,
-        requested_details: &[AuthorizationDetail],
-        approved_details: &[AuthorizationDetail],
-        recorded_at: u64,
-        expires_at: u64,
-    ) -> Digest {
+    fn compute_digest(&self) -> Digest {
         let mut hash = Hash::new("mikaki.delegation-consent.v1");
-        hash.number(schema_version);
-        hash.text(&id.0);
-        hash.text(&owner.0);
-        hash.number(owner_epoch);
-        hash.number(policy_revision);
-        hash.text(&client_id.0);
-        hash.text(&workload_id.0);
-        hash.bytes(&presentation.presentation_digest.0);
-        hash.text(&presentation.locale);
-        hash.number(presentation.displayed_at);
-        hash.details(requested_details);
-        hash.details(approved_details);
-        hash.number(recorded_at);
-        hash.number(expires_at);
+        hash.number(self.schema_version);
+        hash.text(&self.id.0);
+        hash.text(&self.owner.0);
+        hash.number(self.owner_epoch);
+        hash.number(self.policy_revision);
+        hash.text(&self.client_id.0);
+        hash.text(&self.workload_id.0);
+        hash.bytes(&self.presentation.presentation_digest.0);
+        hash.text(&self.presentation.locale);
+        hash.number(self.presentation.displayed_at);
+        hash.details(&self.requested_details);
+        hash.details(&self.approved_details);
+        hash.number(self.recorded_at);
+        hash.number(self.expires_at);
         hash.finish()
     }
 
@@ -605,24 +579,7 @@ impl ConsentRecord {
         validate_details(&raw.requested_details)?;
         validate_details(&raw.approved_details)?;
         details_covered_by(&raw.approved_details, &raw.requested_details)?;
-        let expected = Self::compute_digest(
-            raw.schema_version,
-            &raw.id,
-            &raw.owner,
-            raw.owner_epoch,
-            raw.policy_revision,
-            &raw.client_id,
-            &raw.workload_id,
-            &raw.presentation,
-            &raw.requested_details,
-            &raw.approved_details,
-            raw.recorded_at,
-            raw.expires_at,
-        );
-        if raw.digest != expected {
-            return Err(Denied::ReviewMismatch);
-        }
-        Ok(Self {
+        let record = Self {
             schema_version: raw.schema_version,
             id: raw.id,
             owner: raw.owner,
@@ -636,7 +593,11 @@ impl ConsentRecord {
             recorded_at: raw.recorded_at,
             expires_at: raw.expires_at,
             digest: raw.digest,
-        })
+        };
+        if record.digest != record.compute_digest() {
+            return Err(Denied::ReviewMismatch);
+        }
+        Ok(record)
     }
 }
 

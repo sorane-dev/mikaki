@@ -433,15 +433,15 @@ async fn deliver(
     }
     let jti = passkey_login::hash(&format!("{}:{}:{}", row.event_id, row.client_id, row.sid));
     let token = signer
-        .sign_logout_token(
+        .sign_logout_token(&mikaki_oidc::LogoutTokenPayload {
             issuer,
-            &row.client_id,
-            &row.sub,
-            &row.sid,
-            &jti,
-            now,
-            now + 300,
-        )
+            audience: &row.client_id,
+            subject: &row.sub,
+            sid: &row.sid,
+            jti: &jti,
+            issued_at: now,
+            expires_at: now + 300,
+        })
         .await?;
     let mut init = worker::RequestInit::new();
     init.with_method(worker::Method::Post)

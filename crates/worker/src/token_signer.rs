@@ -144,107 +144,48 @@ impl WorkerTokenSigner {
         Ok(signature)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn sign_id_token(
         &self,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        sid: &str,
-        nonce: Option<&str>,
-        auth_time: u64,
-        issued_at: u64,
-        expires_at: u64,
-        email: Option<&str>,
+        payload: &mikaki_oidc::IdTokenPayload<'_>,
     ) -> worker::Result<String> {
-        let input = mikaki_oidc::IdTokenSigningInput::new_with_verified_email(
-            self.algorithm(),
-            self.kid(),
-            issuer,
-            subject,
-            audience,
-            sid,
-            nonce,
-            auth_time,
-            issued_at,
-            expires_at,
-            email,
-        )
-        .map_err(|_| unavailable())?;
+        let input = mikaki_oidc::IdTokenSigningInput::new(self.algorithm(), self.kid(), payload)
+            .map_err(|_| unavailable())?;
         let signature = self.sign(input.as_bytes()).await?;
         input.finish(&signature).map_err(|_| unavailable())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn sign_logout_token(
         &self,
-        issuer: &str,
-        audience: &str,
-        subject: &str,
-        sid: &str,
-        jti: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &mikaki_oidc::LogoutTokenPayload<'_>,
     ) -> worker::Result<String> {
-        let input = mikaki_oidc::LogoutTokenSigningInput::new(
-            self.algorithm(),
-            self.kid(),
-            issuer,
-            audience,
-            subject,
-            sid,
-            jti,
-            issued_at,
-            expires_at,
-        )
-        .map_err(|_| unavailable())?;
+        let input =
+            mikaki_oidc::LogoutTokenSigningInput::new(self.algorithm(), self.kid(), payload)
+                .map_err(|_| unavailable())?;
         let signature = self.sign(input.as_bytes()).await?;
         input.finish(&signature).map_err(|_| unavailable())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn sign_userinfo(
         &self,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &mikaki_oidc::UserInfoPayload<'_>,
         linked: &serde_json::Value,
     ) -> worker::Result<String> {
-        let input = mikaki_oidc::UserInfoSigningInput::new(
-            self.algorithm(),
-            self.kid(),
-            issuer,
-            subject,
-            audience,
-            issued_at,
-            expires_at,
-            linked,
-        )
-        .map_err(|_| unavailable())?;
+        let input =
+            mikaki_oidc::UserInfoSigningInput::new(self.algorithm(), self.kid(), payload, linked)
+                .map_err(|_| unavailable())?;
         let signature = self.sign(input.as_bytes()).await?;
         input.finish(&signature).map_err(|_| unavailable())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn sign_verified_claims_userinfo(
         &self,
-        issuer: &str,
-        subject: &str,
-        audience: &str,
-        issued_at: u64,
-        expires_at: u64,
+        payload: &mikaki_oidc::UserInfoPayload<'_>,
         verified_claims: &serde_json::Value,
     ) -> worker::Result<String> {
         let input = mikaki_oidc::UserInfoSigningInput::new_verified_claims(
             self.algorithm(),
             self.kid(),
-            issuer,
-            subject,
-            audience,
-            issued_at,
-            expires_at,
+            payload,
             verified_claims,
         )
         .map_err(|_| unavailable())?;
