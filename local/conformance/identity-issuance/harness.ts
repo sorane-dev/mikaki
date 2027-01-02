@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createTestHarness } from 'wrangler';
 import { exportJWK, generateKeyPair } from 'jose';
 import { identityFixture } from '../support/identity-fixture.ts';
+import { fixtureKey } from '../support/android-attestation-fixture.ts';
 import { credentialPki, startDisposableCrlServer } from '../support/credential-pki.ts';
 import { hash, root } from './common.ts';
 
@@ -31,7 +32,7 @@ export async function createIdentityIssuanceHarness() {
   config.assets.directory = new URL('../../../assets', import.meta.url).pathname;
   config.main = new URL('../../../crates/worker/build/worker/shim.mjs', import.meta.url).pathname;
   config.d1_databases[0].migrations_dir = new URL(
-    '../../crates/worker/migrations',
+    '../../../crates/worker/migrations',
     import.meta.url,
   ).pathname;
   config.vars = {
@@ -104,7 +105,7 @@ export async function createIdentityIssuanceHarness() {
     crlServer = await startDisposableCrlServer();
     const pki = await credentialPki(
       new URL(
-        `../generated/wallet-pki-${Date.now()}-${randomBytes(4).toString('hex')}/`,
+        `../../generated/wallet-pki-${Date.now()}-${randomBytes(4).toString('hex')}/`,
         import.meta.url,
       ),
       privateJwk,
@@ -122,7 +123,7 @@ export async function createIdentityIssuanceHarness() {
             (
               await readFile(
                 new URL(
-                  `../../crates/identity/tests/fixtures/credential/${prefix}-${part}.der`,
+                  `../../../crates/identity/tests/fixtures/credential/${prefix}-${part}.der`,
                   import.meta.url,
                 ),
               )

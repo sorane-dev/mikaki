@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, jwtVerify, SignJWT } from 'jose';
 import { verifyMdocIssuer, field } from './support/mdoc-test.ts';
 import { receiveWithMultipaz } from './support/multipaz-wallet.ts';
+import { agePresentationVectors, verifyAgePresentations } from './support/age-presentation.ts';
 import {
   assertConcurrentIssuanceLosers,
   bufferConcurrentResponse,
@@ -1748,6 +1749,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
       ownerHeaders,
       parDocument,
       parParameters,
+      verifier,
       dpopKey,
       dpopJwk,
       post,
@@ -1763,6 +1765,7 @@ test(`workerd verifies both cards, issues holder-bound credentials through OID4V
       dpopKey,
       dpopJwk,
       dpopProof,
+      verifier,
     });
     if (process.env.MIKAKI_MULTIPAZ_CHECKOUT) {
       await DB.prepare("UPDATE account_security SET epoch=1 WHERE account_id='owner'").run();

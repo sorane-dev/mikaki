@@ -46,6 +46,7 @@ export type RustWalletHaipContext = {
   parDocument: { transaction_id: string; poll_secret: string; approval_url: string };
   dpopKey: Awaited<ReturnType<typeof generateKeyPair>>;
   dpopJwk: Awaited<ReturnType<typeof exportJWK>>;
+  verifier: string;
   dpopProof: (endpoint: string, access?: string, key?: any, jwk?: any) => Promise<string>;
 };
 
@@ -63,7 +64,7 @@ export async function runRustWalletHaipChecks(ctx: RustWalletHaipContext) {
       issuerEncryptionJwk,
       haipRedirect,
     },
-    helpers: { clientHeaders, haipPush, keyAttestation, otherInstance },
+    helpers: { haip, clientHeaders, haipPush, keyAttestation, otherInstance },
     DB,
     externalKey,
     externalHolder,
@@ -72,6 +73,7 @@ export async function runRustWalletHaipChecks(ctx: RustWalletHaipContext) {
     dpopKey,
     dpopJwk,
     dpopProof,
+    verifier,
   } = ctx;
   // The Rust wallet owns PKCE/state and all three private signing keys throughout.
   // The synthetic fixture attester only receives public keys and a nonce.

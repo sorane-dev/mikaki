@@ -17,7 +17,7 @@ test('discovery publishes age-only metadata and JWKS without accepting intake or
   config.main = new URL('../../../crates/worker/build/worker/shim.mjs', import.meta.url).pathname;
   config.queues.consumers = [];
   config.d1_databases[0].migrations_dir = new URL(
-    '../../crates/worker/migrations',
+    '../../../crates/worker/migrations',
     import.meta.url,
   ).pathname;
   config.vars = {

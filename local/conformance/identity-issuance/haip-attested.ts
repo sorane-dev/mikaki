@@ -31,6 +31,7 @@ export type HaipAttestedContext = {
   ownerHeaders: Record<string, string>;
   parDocument: { transaction_id: string; poll_secret: string; approval_url: string };
   parParameters: Record<string, string>;
+  verifier: string;
   dpopKey: Awaited<ReturnType<typeof generateKeyPair>>;
   dpopJwk: Awaited<ReturnType<typeof exportJWK>>;
   post: (
@@ -61,6 +62,7 @@ export async function runHaipAttestedChecks(ctx: HaipAttestedContext) {
     ownerHeaders,
     parDocument,
     parParameters,
+    verifier,
     dpopKey,
     dpopJwk,
     post,
@@ -886,7 +888,7 @@ export async function runHaipAttestedChecks(ctx: HaipAttestedContext) {
     }
   }
 
-  return { clientHeaders, haipPush, keyAttestation, otherInstance };
+  return { haip, clientHeaders, haipPush, keyAttestation, otherInstance };
 }
 
 export type HaipAttestedHelpers = Awaited<ReturnType<typeof runHaipAttestedChecks>>;
