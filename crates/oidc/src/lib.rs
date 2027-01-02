@@ -41,9 +41,9 @@ pub use exchange::{
     ValidatedTokenEndpointInput,
 };
 pub use signing::{
-    IdTokenSigningInput, InvalidIdTokenClaims, InvalidSigningKey, LogoutTokenSigningInput,
-    P256RuntimeKey, PASSKEY_UV_ACR, RsaPrivateTokenKey, UserInfoSigningInput,
-    canonical_public_jwk_async,
+    IdTokenPayload, IdTokenSigningInput, InvalidIdTokenClaims, InvalidSigningKey,
+    LogoutTokenPayload, LogoutTokenSigningInput, P256RuntimeKey, PASSKEY_UV_ACR,
+    RsaPrivateTokenKey, UserInfoPayload, UserInfoSigningInput, canonical_public_jwk_async,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,7 +52,7 @@ pub use token_exchange::{
     ACCESS_TOKEN_TYPE, ActorClaim, ConfirmationClaim, DelegatedAccessTokenClaims,
     DelegatedAccessTokenSigningInput, IssuerPublicKey, JWT_TOKEN_TYPE, MAX_CLOCK_SKEW_SECONDS,
     MAX_DELEGATED_TOKEN_TTL_SECONDS, MAX_FORM_BYTES, RAR_TYPE_BOUNDED_DELEGATION,
-    RarAuthorizationDetail, TOKEN_EXCHANGE_GRANT_TYPE, TokenExchangeError,
+    RarAuthorizationDetail, ResourceRequestContext, TOKEN_EXCHANGE_GRANT_TYPE, TokenExchangeError,
     ValidatedTokenExchangeInput, VerifiedDelegatedAccessToken, parse_token_exchange_form,
     verify_delegated_access_token_async, verify_dpop_bound_resource_request_async,
 };

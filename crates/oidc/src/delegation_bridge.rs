@@ -206,7 +206,6 @@ impl VerifiedDelegatedEnforcement {
 }
 
 /// Evaluates a verified `at+jwt` + RFC 9449 DPoP request against live domain authority.
-#[allow(clippy::too_many_arguments)]
 pub fn evaluate_verified_delegated_request(
     token: &VerifiedDelegatedAccessToken,
     dpop: &VerifiedDpopProof,
