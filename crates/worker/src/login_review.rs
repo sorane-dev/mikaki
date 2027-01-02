@@ -8,7 +8,6 @@ pub(super) fn scope(value: &str) -> &str {
 
 // Append after the transaction is consumed and app_connection is activated,
 // inside the SAME guarded batch as Passkey verification and SSO creation.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn record(
     db: &worker::d1::D1Database,
     login: &LoginTransactionRow,

@@ -219,16 +219,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .filter(|a| a.len() == 1)
                     .ok_or("invalid credentials")?;
                 let credential = Zeroizing::new(field(&credentials[0], "credential")?.to_owned());
-                validate_receipt(
-                    &credential,
+                let receipt_ctx = ReceiptContext {
                     format,
-                    &issuer_key,
-                    issuer_kid,
-                    &holder.public()?,
-                    field(&first, "issuer")?,
-                    &credential_trust,
-                    at,
-                )?;
+                    issuer_key: &issuer_key,
+                    kid: issuer_kid,
+                    issuer: field(&first, "issuer")?,
+                    trust: &credential_trust,
+                };
+                validate_receipt(&credential, &holder.public()?, &receipt_ctx, at)?;
                 receipt = Some(credential);
                 emit(issued)?;
                 auth.cancel();
@@ -298,16 +296,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         )?,
                     };
                     let credential = receipt.as_ref().ok_or("missing receipt")?;
-                    let expiry = validate_receipt(
-                        credential,
+                    let receipt_ctx = ReceiptContext {
                         format,
-                        &issuer_key,
-                        issuer_kid,
-                        &holder.public()?,
-                        field(&first, "issuer")?,
-                        &credential_trust,
-                        at,
-                    )?;
+                        issuer_key: &issuer_key,
+                        kid: issuer_kid,
+                        issuer: field(&first, "issuer")?,
+                        trust: &credential_trust,
+                    };
+                    let expiry = validate_receipt(credential, &holder.public()?, &receipt_ctx, at)?;
                     if request.format() != format || request.response_encryption().is_none() {
                         return Err("invalid presentation profile".into());
                     }
@@ -359,26 +355,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Err("fixture command bound exceeded".into())
 }
+struct ReceiptContext<'a> {
+    format: &'a str,
+    issuer_key: &'a PublicJwk,
+    kid: &'a str,
+    issuer: &'a str,
+    trust: &'a CredentialTrust,
+}
+
 // Mirror the issuer/holder/trust inputs used by the native receipt validator.
-#[allow(clippy::too_many_arguments)]
 fn validate_receipt(
     credential: &str,
-    format: &str,
-    issuer_key: &PublicJwk,
-    kid: &str,
     holder: &PublicJwk,
-    issuer: &str,
-    trust: &CredentialTrust,
+    ctx: &ReceiptContext<'_>,
     at: u64,
 ) -> Result<u64, Box<dyn std::error::Error>> {
-    let expiry = if format == "dc+sd-jwt" {
-        issuance::verify_receipt(credential, issuer_key, kid, holder, issuer, at)?["exp"]
+    let expiry = if ctx.format == "dc+sd-jwt" {
+        issuance::verify_receipt(
+            credential,
+            ctx.issuer_key,
+            ctx.kid,
+            holder,
+            ctx.issuer,
+            at,
+        )?["exp"]
             .as_u64()
             .ok_or("invalid expiry")?
     } else {
-        mdoc::verify_receipt(credential, issuer_key, holder, at)?.expires_at
+        mdoc::verify_receipt(credential, ctx.issuer_key, holder, at)?.expires_at
     };
-    trust.verify(credential, format, issuer_key, at, expiry)?;
+    ctx.trust
+        .verify(credential, ctx.format, ctx.issuer_key, at, expiry)?;
     Ok(expiry)
 }
 

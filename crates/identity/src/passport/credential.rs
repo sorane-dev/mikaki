@@ -23,18 +23,30 @@ pub fn vct(issuer: &str) -> String {
     format!("{issuer}/types/passport-dg1")
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn issue(
-    key: &issuance::IssuerSigningKey,
-    kid: &str,
-    issuer: &str,
-    holder: &PublicJwk,
-    document: &VerifiedDg1,
-    now: u64,
-    deadline: u64,
-    salts: &[[u8; 16]],
-    trust: Option<&SigningTrust>,
-) -> Result<(String, u64), &'static str> {
+pub struct PassportIssueRequest<'a> {
+    pub key: &'a issuance::IssuerSigningKey,
+    pub kid: &'a str,
+    pub issuer: &'a str,
+    pub holder: &'a PublicJwk,
+    pub document: &'a VerifiedDg1,
+    pub now: u64,
+    pub deadline: u64,
+    pub salts: &'a [[u8; 16]],
+    pub trust: Option<&'a SigningTrust>,
+}
+
+pub fn issue(request: PassportIssueRequest<'_>) -> Result<(String, u64), &'static str> {
+    let PassportIssueRequest {
+        key,
+        kid,
+        issuer,
+        holder,
+        document,
+        now,
+        deadline,
+        salts,
+        trust,
+    } = request;
     if document.report().checked_at != Some(now)
         || salts.len() != FIELDS.len()
         || kid.is_empty()
@@ -155,17 +167,17 @@ mod tests {
         let now = verified.report().checked_at.unwrap();
         let (issuer, holder) = keys();
         let holder_jwk = PublicJwk::from_key(holder.verifying_key());
-        let (credential, end) = issue(
-            &issuer,
-            "issuer",
-            ISSUER,
-            &holder_jwk,
-            &verified,
+        let (credential, end) = issue(PassportIssueRequest {
+            key: &issuer,
+            kid: "issuer",
+            issuer: ISSUER,
+            holder: &holder_jwk,
+            document: &verified,
             now,
-            now + 100,
-            &[[1; 16]; 6],
-            None,
-        )
+            deadline: now + 100,
+            salts: &[[1; 16]; 6],
+            trust: None,
+        })
         .unwrap();
         assert_eq!(end, now + 100);
         let receipt = issuance::verify_receipt(
@@ -259,31 +271,31 @@ mod tests {
         let (issuer, holder) = keys();
         let holder_jwk = PublicJwk::from_key(holder.verifying_key());
         verified.report.valid_until = Some(now + 20);
-        let (credential, end) = issue(
-            &issuer,
-            "issuer",
-            ISSUER,
-            &holder_jwk,
-            &verified,
+        let (credential, end) = issue(PassportIssueRequest {
+            key: &issuer,
+            kid: "issuer",
+            issuer: ISSUER,
+            holder: &holder_jwk,
+            document: &verified,
             now,
-            now + 300,
-            &[[1; 16]; 6],
-            None,
-        )
+            deadline: now + 300,
+            salts: &[[1; 16]; 6],
+            trust: None,
+        })
         .unwrap();
         assert_eq!(end, now + 20);
         assert!(
-            issue(
-                &issuer,
-                "issuer",
-                ISSUER,
-                &holder_jwk,
-                &verified,
-                now + 1,
-                now + 300,
-                &[[1; 16]; 6],
-                None
-            )
+            issue(PassportIssueRequest {
+                key: &issuer,
+                kid: "issuer",
+                issuer: ISSUER,
+                holder: &holder_jwk,
+                document: &verified,
+                now: now + 1,
+                deadline: now + 300,
+                salts: &[[1; 16]; 6],
+                trust: None,
+            })
             .is_err()
         );
         let mut pieces = credential.split('~');
@@ -360,17 +372,17 @@ mod tests {
             trust_anchors: roots.sd_jwt.trust_anchors.clone(),
             revocation: None,
         };
-        let (passport, _) = issue(
-            &issuer,
-            "issuer",
-            ISSUER,
-            &public,
-            &verified,
+        let (passport, _) = issue(PassportIssueRequest {
+            key: &issuer,
+            kid: "issuer",
+            issuer: ISSUER,
+            holder: &public,
+            document: &verified,
             now,
-            now + 300,
-            &[[1; 16]; 6],
-            Some(&trust),
-        )
+            deadline: now + 300,
+            salts: &[[1; 16]; 6],
+            trust: Some(&trust),
+        })
         .unwrap();
         let legacy: VerifiedDocument = serde_json::from_value(json!({"attributes":{"name":"Fixture","address":"Private","birth_date":"1990-02-28","gender":"1","verification":"issuer_signed_static_data","document_type":"my_number_card","expiry_date":null,"backend_verifiable":true},"trusted_key_id":"fixture","verified_at":now,"assurance":"issuer_signed_static_data","attributes_source":"input_support_ef"})).unwrap();
         let linked = issuance::issue_with_certificate_trust(
@@ -388,14 +400,16 @@ mod tests {
             .into_iter()
             .map(|credential| {
                 presentation::inventory::VerifiedCredential::verify(
-                    credential,
-                    "dc+sd-jwt",
-                    PublicJwk::from_key(issuer.verifying_key()),
-                    public.clone(),
-                    ISSUER,
-                    "issuer",
-                    roots.clone(),
-                    now,
+                    presentation::inventory::CredentialVerificationInput {
+                        credential,
+                        format: "dc+sd-jwt",
+                        issuer_key: PublicJwk::from_key(issuer.verifying_key()),
+                        holder: public.clone(),
+                        issuer: ISSUER,
+                        kid: "issuer",
+                        trust: roots.clone(),
+                        now,
+                    },
                 )
                 .unwrap()
             })

@@ -582,14 +582,16 @@ fn inventory_request(
 fn inventory_receipt(format: &str) -> presentation::inventory::VerifiedCredential {
     let seed = if format == "mso_mdoc" { 8 } else { 3 };
     presentation::inventory::VerifiedCredential::verify(
-        credential_for_holder(format, seed),
-        format,
-        PublicJwk::from_key(key(4).verifying_key()),
-        PublicJwk::from_key(key(seed).verifying_key()),
-        ISSUER,
-        "issuer",
-        trust(),
-        NOW,
+        presentation::inventory::CredentialVerificationInput {
+            credential: credential_for_holder(format, seed),
+            format,
+            issuer_key: PublicJwk::from_key(key(4).verifying_key()),
+            holder: PublicJwk::from_key(key(seed).verifying_key()),
+            issuer: ISSUER,
+            kid: "issuer",
+            trust: trust(),
+            now: NOW,
+        },
     )
     .unwrap()
 }
@@ -743,27 +745,31 @@ fn inventory_uses_receipt_matching_for_options_without_partial_or_optional_discl
     assert!(request.select(&receipts, NOW + 301).is_err());
     assert!(
         presentation::inventory::VerifiedCredential::verify(
-            credential("dc+sd-jwt"),
-            "dc+sd-jwt",
-            PublicJwk::from_key(key(4).verifying_key()),
-            PublicJwk::from_key(key(7).verifying_key()),
-            ISSUER,
-            "issuer",
-            trust(),
-            NOW
+            presentation::inventory::CredentialVerificationInput {
+                credential: credential("dc+sd-jwt"),
+                format: "dc+sd-jwt",
+                issuer_key: PublicJwk::from_key(key(4).verifying_key()),
+                holder: PublicJwk::from_key(key(7).verifying_key()),
+                issuer: ISSUER,
+                kid: "issuer",
+                trust: trust(),
+                now: NOW,
+            },
         )
         .is_err()
     );
     assert!(
         presentation::inventory::VerifiedCredential::verify(
-            credential("mso_mdoc"),
-            "mso_mdoc",
-            PublicJwk::from_key(key(7).verifying_key()),
-            PublicJwk::from_key(key(3).verifying_key()),
-            ISSUER,
-            "issuer",
-            trust(),
-            NOW
+            presentation::inventory::CredentialVerificationInput {
+                credential: credential("mso_mdoc"),
+                format: "mso_mdoc",
+                issuer_key: PublicJwk::from_key(key(7).verifying_key()),
+                holder: PublicJwk::from_key(key(3).verifying_key()),
+                issuer: ISSUER,
+                kid: "issuer",
+                trust: trust(),
+                now: NOW,
+            },
         )
         .is_err()
     );
@@ -772,14 +778,16 @@ fn inventory_uses_receipt_matching_for_options_without_partial_or_optional_discl
 #[test]
 fn expired_inventory_entries_do_not_block_a_valid_alternative_but_expire_a_prepared_batch() {
     let short = presentation::inventory::VerifiedCredential::verify(
-        credential_for_holder_deadline("dc+sd-jwt", 3, NOW + 60),
-        "dc+sd-jwt",
-        PublicJwk::from_key(key(4).verifying_key()),
-        PublicJwk::from_key(key(3).verifying_key()),
-        ISSUER,
-        "issuer",
-        trust(),
-        NOW,
+        presentation::inventory::CredentialVerificationInput {
+            credential: credential_for_holder_deadline("dc+sd-jwt", 3, NOW + 60),
+            format: "dc+sd-jwt",
+            issuer_key: PublicJwk::from_key(key(4).verifying_key()),
+            holder: PublicJwk::from_key(key(3).verifying_key()),
+            issuer: ISSUER,
+            kid: "issuer",
+            trust: trust(),
+            now: NOW,
+        },
     )
     .unwrap();
     let receipts = [short, inventory_receipt("mso_mdoc")];

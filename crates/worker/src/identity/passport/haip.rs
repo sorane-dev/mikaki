@@ -95,7 +95,6 @@ pub(in crate::identity) async fn authorize_get(
         .from_html(html)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::identity) async fn authorize_post(
     req: &Request,
     ctx: &RouteContext<()>,

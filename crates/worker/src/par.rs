@@ -79,45 +79,67 @@ fn form(body: &str, maximum: usize) -> Option<BTreeMap<String, String>> {
     Some(values)
 }
 
-pub(super) async fn route(
-    mut request: worker::Request,
-    context: worker::RouteContext<()>,
-) -> worker::Result<worker::Response> {
-    if !required(&context.env)? {
-        return worker::Response::error("not found", 404);
-    }
-    let db = context.env.d1("DB")?;
-    let policy = super::WorkerRuntimePolicy::from_db(&db).await?;
-    let issuer = super::configured_issuer(&context.env.var("MIKAKI_ISSUER")?.to_string())
-        .ok_or_else(|| worker::Error::RustError("server_error".into()))?;
-    let endpoint = format!("{issuer}/par");
+enum ParStep<T> {
+    Continue(T),
+    Respond(worker::Response),
+}
+
+struct ParsedParRequest {
+    fields: BTreeMap<String, String>,
+    client_id: String,
+    compact: String,
+    redirect_uri: String,
+}
+
+struct VerifiedParDpop {
+    proof: Option<mikaki_oidc::VerifiedDpopProof>,
+    dpop_jkt: Option<String>,
+}
+
+struct StoreParRequest<'a> {
+    client_id: &'a str,
+    redirect_uri: &'a str,
+    endpoint: &'a str,
+    query: &'a str,
+    assertion: &'a mikaki_oidc::VerifiedClientAssertion,
+    reservation: &'a str,
+    dpop: &'a VerifiedParDpop,
+    now: u64,
+}
+
+async fn parse_request(
+    request: &mut worker::Request,
+    endpoint: &str,
+    policy: &super::WorkerRuntimePolicy,
+    env: &worker::Env,
+) -> worker::Result<ParStep<ParsedParRequest>> {
     if request.url()?.to_string() != endpoint {
-        return error("invalid_request", 400);
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     }
     let Some(content_type) = request.headers().get("content-type")? else {
-        return error("invalid_request", 400);
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     };
     if !content_type.split(';').next().is_some_and(|value| {
         value
             .trim()
             .eq_ignore_ascii_case("application/x-www-form-urlencoded")
     }) {
-        return error("invalid_request", 400);
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     }
     if request.headers().get("authorization")?.is_some() {
-        return error("invalid_client", 401);
+        return Ok(ParStep::Respond(error("invalid_client", 401)?));
     }
-    let body = super::read_bounded_body(&mut request, policy.form_body_bytes).await?;
-    let Some(mut fields) = form(&body, policy.parameter_count()) else {
-        return error("invalid_request", 400);
+    let body = super::read_bounded_body(request, policy.form_body_bytes).await?;
+    let Some(fields) = form(&body, policy.parameter_count()) else {
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     };
     if let Some(raw) = fields.get("claims")
         && fields
             .get("scope")
-            .and_then(|scope| super::identity::age_request::parse(&context.env, raw, scope))
+            .and_then(|scope| super::identity::age_request::parse(env, raw, scope))
             .is_none()
     {
-        return error("invalid_request", 400);
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     }
     let (Some(client_id), Some(assertion_type), Some(compact), Some(redirect_uri)) = (
         fields.get("client_id"),
@@ -125,21 +147,32 @@ pub(super) async fn route(
         fields.get("client_assertion"),
         fields.get("redirect_uri"),
     ) else {
-        return error("invalid_request", 400);
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     };
     if assertion_type != mikaki_oidc::PRIVATE_KEY_JWT_ASSERTION_TYPE {
-        return error("invalid_client", 401);
+        return Ok(ParStep::Respond(error("invalid_client", 401)?));
     }
-    let client_id = client_id.to_owned();
-    let compact = compact.to_owned();
-    let redirect_uri = redirect_uri.to_owned();
-    let now =
-        super::now_seconds().ok_or_else(|| worker::Error::RustError("server_error".into()))?;
+    Ok(ParStep::Continue(ParsedParRequest {
+        client_id: client_id.to_owned(),
+        compact: compact.to_owned(),
+        redirect_uri: redirect_uri.to_owned(),
+        fields,
+    }))
+}
+
+async fn verify_dpop(
+    request: &worker::Request,
+    db: &D1Database,
+    env: &worker::Env,
+    endpoint: &str,
+    now: u64,
+    dpop_jkt: Option<String>,
+) -> worker::Result<ParStep<VerifiedParDpop>> {
     let proof = if let Some(value) = request.headers().get("dpop")? {
         mikaki_oidc::verify_dpop_proof_async(
             &value,
             "POST",
-            &endpoint,
+            endpoint,
             mikaki_oidc::DpopTarget::Token,
             now,
         )
@@ -150,107 +183,65 @@ pub(super) async fn route(
     };
     let proof = match proof {
         Ok(value) => value,
-        Err(_) => return error("invalid_dpop_proof", 400),
+        Err(_) => return Ok(ParStep::Respond(error("invalid_dpop_proof", 400)?)),
     };
     if let Some(proof) = &proof
-        && super::dpop_nonce_required(&context.env)?
+        && super::dpop_nonce_required(env)?
     {
         let nonce = super::dpop::current_nonce(
-            &db,
+            db,
             super::dpop::NonceScope::AuthorizationServer,
             &mut super::WorkersCryptoRandom,
         )
         .await?;
         if !super::dpop::accepts_nonce(
-            &db,
+            db,
             super::dpop::NonceScope::AuthorizationServer,
             proof.nonce(),
         )
         .await?
         {
-            return super::dpop_nonce_error_response(&nonce, false);
+            return Ok(ParStep::Respond(super::dpop_nonce_error_response(
+                &nonce, false,
+            )?));
         }
     }
-    let dpop_jkt = fields.remove("dpop_jkt");
     if let Some(jkt) = &dpop_jkt {
         let Ok(decoded) = URL_SAFE_NO_PAD.decode(jkt) else {
-            return error("invalid_request", 400);
+            return Ok(ParStep::Respond(error("invalid_request", 400)?));
         };
         if decoded.len() != 32 || URL_SAFE_NO_PAD.encode(decoded) != *jkt {
-            return error("invalid_request", 400);
+            return Ok(ParStep::Respond(error("invalid_request", 400)?));
         }
     }
     if let (Some(proof), Some(jkt)) = (&proof, &dpop_jkt)
         && proof.thumbprint() != jkt
     {
-        return error("invalid_request", 400);
+        return Ok(ParStep::Respond(error("invalid_request", 400)?));
     }
     let dpop_jkt = dpop_jkt.or_else(|| proof.as_ref().map(|value| value.thumbprint().to_owned()));
-    let fapi = super::fapi2_deployment(&context.env)?;
-    let candidate_audience = mikaki_oidc::client_assertion_audience(&compact, policy.jwt_bytes)
-        .map_err(|_| worker::Error::RustError("invalid_client".into()));
-    let audience = match candidate_audience {
-        Ok(value)
-            if value == issuer
-                || (!fapi && (value == endpoint || value == format!("{issuer}/token"))) =>
-        {
-            value
-        }
-        _ => return error("invalid_client", 401),
-    };
-    let (assertion, reservation) = match super::verify_and_accept_client_assertion(
-        &db,
-        &client_id,
-        &compact,
-        &audience,
-        &endpoint,
-        fapi,
-        now,
-        &policy,
-        &mut super::WorkersCryptoRandom,
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(_) => return error("invalid_client", 401),
-    };
-    let registration = db
-        .prepare(
-            "SELECT 1 AS active FROM client_redirect_uri r \
-        WHERE r.client_id=?1 AND r.redirect_uri=?2 AND r.active=1",
-        )
-        .bind(&[
-            JsValue::from_str(&client_id),
-            JsValue::from_str(&redirect_uri),
-        ])?
-        .first::<i64>(Some("active"))
-        .await?;
-    if registration.is_none() {
-        return error("invalid_request", 400);
-    }
-    fields.remove("client_assertion_type");
-    fields.remove("client_assertion");
-    let Some(response_type) = fields.get("response_type") else {
-        return error("invalid_request", 400);
-    };
-    let Some(scope) = fields.get("scope") else {
-        return error("invalid_request", 400);
-    };
-    let fapi = super::fapi2_deployment(&context.env)?;
+    Ok(ParStep::Continue(VerifiedParDpop { proof, dpop_jkt }))
+}
+
+fn validate_authorization(
+    fields: &BTreeMap<String, String>,
+    client_id: &str,
+    redirect_uri: &str,
+    fapi: bool,
+    policy: &super::WorkerRuntimePolicy,
+) -> Option<String> {
+    let response_type = fields.get("response_type")?;
+    let scope = fields.get("scope")?;
     let state = match fields.get("state") {
         Some(value) => value.clone(),
         None if fapi => String::new(),
-        None => return error("invalid_request", 400),
+        None => return None,
     };
-    let Some(challenge) = fields.get("code_challenge") else {
-        return error("invalid_request", 400);
-    };
-    let Some(method) = fields.get("code_challenge_method") else {
-        return error("invalid_request", 400);
-    };
+    let challenge = fields.get("code_challenge")?;
+    let method = fields.get("code_challenge_method")?;
     let auth = mikaki_oidc::Authorization {
-        client_id: client_id.clone(),
-        redirect_uri: redirect_uri.clone(),
+        client_id: client_id.to_owned(),
+        redirect_uri: redirect_uri.to_owned(),
         response_type: response_type.clone(),
         scope: scope.clone(),
         state,
@@ -258,22 +249,22 @@ pub(super) async fn route(
         code_challenge: challenge.clone(),
         code_challenge_method: method.clone(),
     };
-    if (if fapi {
+    let valid = if fapi {
         auth.validate_for_fapi(
-            &client_id,
-            &redirect_uri,
+            client_id,
+            redirect_uri,
             policy.state_bytes(),
             policy.nonce_bytes(),
         )
     } else {
         auth.validate(
-            &client_id,
-            &redirect_uri,
+            client_id,
+            redirect_uri,
             policy.state_bytes(),
             policy.nonce_bytes(),
         )
-    })
-    .is_err()
+    };
+    if valid.is_err()
         || fields
             .get("response_mode")
             .is_some_and(|value| value != "query")
@@ -289,7 +280,7 @@ pub(super) async fn route(
                 || (parts.contains(&"none") && parts.len() > 1)
         })
     {
-        return error("invalid_request", 400);
+        return None;
     }
     let query = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(
@@ -298,18 +289,23 @@ pub(super) async fn route(
                 .map(|(key, value)| (key.as_str(), value.as_str())),
         )
         .finish();
-    if query.len() > policy.request_target_bytes() {
-        return error("invalid_request", 400);
-    }
-    if let Some(proof) = &proof {
+    (query.len() <= policy.request_target_bytes()).then_some(query)
+}
+
+async fn store_request(
+    db: &D1Database,
+    env: &worker::Env,
+    params: StoreParRequest<'_>,
+) -> worker::Result<worker::Response> {
+    if let Some(proof) = &params.dpop.proof {
         let mut receipt = [0u8; 32];
         mikaki_oidc::CryptographicRandom::fill(&mut super::WorkersCryptoRandom, &mut receipt)
             .map_err(|_| worker::Error::RustError("server_error".into()))?;
         super::dpop::accept_token_proof(
-            &db,
+            db,
             proof,
             &URL_SAFE_NO_PAD.encode(receipt),
-            super::dpop_nonce_required(&context.env)?,
+            super::dpop_nonce_required(env)?,
         )
         .await?;
     }
@@ -318,24 +314,27 @@ pub(super) async fn route(
         .map_err(|_| worker::Error::RustError("server_error".into()))?;
     let request_uri = format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes));
     bytes.fill(0);
-    let expires = now
+    let expires = params
+        .now
         .checked_add(TTL)
         .ok_or_else(|| worker::Error::RustError("server_error".into()))?;
     let values = [
         JsValue::from_str(&request_uri),
-        JsValue::from_str(&client_id),
-        JsValue::from_str(&assertion.client_revision().to_string()),
-        JsValue::from_str(assertion.key_id()),
-        JsValue::from_str(&assertion.key_revision().to_string()),
-        JsValue::from_str(&query),
-        dpop_jkt
+        JsValue::from_str(params.client_id),
+        JsValue::from_str(&params.assertion.client_revision().to_string()),
+        JsValue::from_str(params.assertion.key_id()),
+        JsValue::from_str(&params.assertion.key_revision().to_string()),
+        JsValue::from_str(params.query),
+        params
+            .dpop
+            .dpop_jkt
             .as_deref()
             .map(JsValue::from_str)
             .unwrap_or(JsValue::NULL),
         JsValue::from_str(&expires.to_string()),
-        JsValue::from_str(&reservation),
-        JsValue::from_str(&redirect_uri),
-        JsValue::from_str(&endpoint),
+        JsValue::from_str(params.reservation),
+        JsValue::from_str(params.redirect_uri),
+        JsValue::from_str(params.endpoint),
     ];
     let results=db.batch(vec![
         db.prepare("DELETE FROM par_request WHERE request_uri IN (SELECT request_uri FROM par_request WHERE expires_at<=CAST(strftime('%s','now') AS INTEGER) ORDER BY expires_at LIMIT 1000)"),
@@ -368,6 +367,100 @@ pub(super) async fn route(
             request_uri: &request_uri,
             expires_in: TTL,
         })
+}
+
+pub(super) async fn route(
+    mut request: worker::Request,
+    context: worker::RouteContext<()>,
+) -> worker::Result<worker::Response> {
+    if !required(&context.env)? {
+        return worker::Response::error("not found", 404);
+    }
+    let db = context.env.d1("DB")?;
+    let policy = super::WorkerRuntimePolicy::from_db(&db).await?;
+    let issuer = super::configured_issuer(&context.env.var("MIKAKI_ISSUER")?.to_string())
+        .ok_or_else(|| worker::Error::RustError("server_error".into()))?;
+    let endpoint = format!("{issuer}/par");
+    let mut parsed = match parse_request(&mut request, &endpoint, &policy, &context.env).await? {
+        ParStep::Continue(value) => value,
+        ParStep::Respond(response) => return Ok(response),
+    };
+    let now =
+        super::now_seconds().ok_or_else(|| worker::Error::RustError("server_error".into()))?;
+    let dpop_jkt = parsed.fields.remove("dpop_jkt");
+    let dpop = match verify_dpop(&request, &db, &context.env, &endpoint, now, dpop_jkt).await? {
+        ParStep::Continue(value) => value,
+        ParStep::Respond(response) => return Ok(response),
+    };
+    let fapi = super::fapi2_deployment(&context.env)?;
+    let candidate_audience =
+        mikaki_oidc::client_assertion_audience(&parsed.compact, policy.jwt_bytes)
+            .map_err(|_| worker::Error::RustError("invalid_client".into()));
+    let audience = match candidate_audience {
+        Ok(value)
+            if value == issuer
+                || (!fapi && (value == endpoint || value == format!("{issuer}/token"))) =>
+        {
+            value
+        }
+        _ => return error("invalid_client", 401),
+    };
+    let (assertion, reservation) = match super::verify_and_accept_client_assertion(
+        &db,
+        &parsed.client_id,
+        &parsed.compact,
+        &audience,
+        &endpoint,
+        fapi,
+        now,
+        &policy,
+        &mut super::WorkersCryptoRandom,
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(_) => return error("invalid_client", 401),
+    };
+    let registration = db
+        .prepare(
+            "SELECT 1 AS active FROM client_redirect_uri r \
+        WHERE r.client_id=?1 AND r.redirect_uri=?2 AND r.active=1",
+        )
+        .bind(&[
+            JsValue::from_str(&parsed.client_id),
+            JsValue::from_str(&parsed.redirect_uri),
+        ])?
+        .first::<i64>(Some("active"))
+        .await?;
+    if registration.is_none() {
+        return error("invalid_request", 400);
+    }
+    parsed.fields.remove("client_assertion_type");
+    parsed.fields.remove("client_assertion");
+    let Some(query) = validate_authorization(
+        &parsed.fields,
+        &parsed.client_id,
+        &parsed.redirect_uri,
+        fapi,
+        &policy,
+    ) else {
+        return error("invalid_request", 400);
+    };
+    store_request(
+        &db,
+        &context.env,
+        StoreParRequest {
+            client_id: &parsed.client_id,
+            redirect_uri: &parsed.redirect_uri,
+            endpoint: &endpoint,
+            query: &query,
+            assertion: &assertion,
+            reservation: &reservation,
+            dpop: &dpop,
+            now,
+        },
+    )
+    .await
 }
 
 pub(super) async fn load(
