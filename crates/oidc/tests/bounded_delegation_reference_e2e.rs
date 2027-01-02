@@ -17,8 +17,8 @@ use mikaki_auth::delegation::{
 use mikaki_oidc::{
     ACCESS_TOKEN_TYPE, DelegatedAccessTokenSigningInput, DelegatedEnforcementAudit,
     DelegationBridgeError, DpopTarget, IssuerPublicKey, JWT_TOKEN_TYPE, P256TokenSigner,
-    RAR_TYPE_BOUNDED_DELEGATION, TOKEN_EXCHANGE_GRANT_TYPE, TokenExchangeError,
-    build_delegated_access_token_claims, dpop_thumbprint_to_digest,
+    RAR_TYPE_BOUNDED_DELEGATION, ResourceRequestContext, TOKEN_EXCHANGE_GRANT_TYPE,
+    TokenExchangeError, build_delegated_access_token_claims, dpop_thumbprint_to_digest,
     evaluate_verified_delegated_request, parse_token_exchange_form, rar_to_auth_details,
     verify_dpop_bound_resource_request, verify_dpop_proof,
 };
@@ -340,13 +340,15 @@ impl ReferenceRs {
         let (token, dpop) = verify_dpop_bound_resource_request(
             access_token,
             dpop_proof,
-            method,
-            request_uri,
-            &self.issuer_key,
-            ISSUER,
-            &self.audience,
-            now,
-            5,
+            &ResourceRequestContext {
+                method,
+                request_uri,
+                issuer_key: &self.issuer_key,
+                expected_issuer: ISSUER,
+                expected_audience: &self.audience,
+                now,
+                skew_seconds: 5,
+            },
         )
         .map_err(RsError::Wire)?;
 
@@ -1248,13 +1250,15 @@ fn concurrent_revocation_toctou_fails_closed_at_confirm() {
     let (token, dpop) = verify_dpop_bound_resource_request(
         &access_token,
         &rs_dpop,
-        "GET",
-        SNAP_1_URI,
-        &rs.issuer_key,
-        ISSUER,
-        RS_AUDIENCE,
-        BASE_NOW,
-        5,
+        &ResourceRequestContext {
+            method: "GET",
+            request_uri: SNAP_1_URI,
+            issuer_key: &rs.issuer_key,
+            expected_issuer: ISSUER,
+            expected_audience: RS_AUDIENCE,
+            now: BASE_NOW,
+            skew_seconds: 5,
+        },
     )
     .unwrap();
     let consent = op.load_consent(&consent_id).unwrap();

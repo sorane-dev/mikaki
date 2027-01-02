@@ -808,20 +808,20 @@ pub(super) async fn commit_authorization_code_exchange(
         return Err(worker::Error::RustError("invalid_grant".into()));
     }
     let id_token = signer
-        .sign_id_token(
+        .sign_id_token(&mikaki_oidc::IdTokenPayload {
             issuer,
-            context.subject(),
-            context.client_id(),
-            context.sid(),
-            context.nonce(),
-            context.auth_time(),
-            now,
-            id_token_expires_at,
-            context
+            subject: context.subject(),
+            audience: context.client_id(),
+            sid: context.sid(),
+            nonce: context.nonce(),
+            auth_time: context.auth_time(),
+            issued_at: now,
+            expires_at: id_token_expires_at,
+            verified_email: context
                 .access_email
                 .as_deref()
                 .or(context.verified_email.as_deref()),
-        )
+        })
         .await?;
 
     let mut access_secret = [0u8; 32];
@@ -1200,11 +1200,7 @@ pub(super) async fn issue_token_response(
     let fapi = fapi2_deployment(env)?;
     let normal_secret_basic = normal_secret_basic_enabled(env)?;
     let access_client = access_secret_client(env)?;
-    let now_ms = js_sys::Date::now();
-    if !now_ms.is_finite() || now_ms < 0.0 {
-        return Err(worker::Error::RustError("server_error".into()));
-    }
-    let now = (now_ms / 1000.0).floor() as u64;
+    let now = now_seconds().ok_or_else(|| worker::Error::RustError("server_error".into()))?;
     let mut random = WorkersCryptoRandom;
     let dpop_proof = if let Some(compact) = request.headers().get("dpop")? {
         Some(

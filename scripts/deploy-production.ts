@@ -20,7 +20,11 @@ import { inspectProductionMessaging } from './production-messaging-audit.ts';
 import type { WorkLedgerRow } from './production-work-schema.ts';
 import { assertProductionWorkRolloutSchema } from './production-work-migration.ts';
 import { productionWorkPacketDigest } from './production-work-packet.ts';
-import { cloudflareMetadataGet } from './production-worker-inventory.ts';
+import {
+  cloudflareMetadataGet,
+  InventoryError,
+  type MetadataGet,
+} from './production-worker-inventory.ts';
 import { PRODUCTION_WORK_TARGET } from './production-work-adoption.ts';
 import {
   activateUploadedVersion,
@@ -200,6 +204,40 @@ export function checkCheckpointExposure(value: unknown) {
       value.previews_enabled === false,
     'Existing checkpoint must keep workers.dev and preview URLs disabled',
   );
+}
+
+/**
+ * Inspect the named checkpoint Worker directly so deployment stays fail-closed
+ * even when the shared Cloudflare account has more than 100 Workers.
+ */
+export async function inspectExistingCheckpoint(
+  metadataGet: MetadataGet,
+  checkpointPath: string,
+): Promise<string | null> {
+  let settings: { result: { bindings: Binding[] } };
+  try {
+    settings = (await metadataGet(checkpointPath + '/settings')) as {
+      result: { bindings: Binding[] };
+    };
+  } catch (error) {
+    if (
+      error instanceof InventoryError &&
+      /^Cloudflare metadata 404; codes (?:[0-9]+,)*10007(?:,[0-9]+)*;/.test(error.message)
+    ) {
+      return null;
+    }
+    throw error;
+  }
+  const priorNamespace = settings.result.bindings.find((binding) => binding.name === 'CHECKPOINTS')
+    ?.namespace_id as string;
+  assert.match(
+    priorNamespace,
+    /^[a-f0-9]{32}$/,
+    'An existing checkpoint must retain its namespace',
+  );
+  const exposure = (await metadataGet(checkpointPath + '/subdomain')) as { result: unknown };
+  checkCheckpointExposure(exposure.result);
+  return priorNamespace;
 }
 
 export function assertWaitlistMailKey(value: unknown): asserts value is string {
@@ -508,29 +546,8 @@ async function main() {
     const priorCopyVersion = copyBindingsStaged
       ? await closedCopyDeployment(metadataGet, opPath)
       : null;
-    const roster = (await metadataGet(
-      `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts`,
-    )) as { result: { id: string }[] };
-    assert.ok(
-      Array.isArray(roster.result) && roster.result.length <= 100,
-      'Bounded checkpoint resource inventory required',
-    );
     const checkpointPath = `/accounts/${PRODUCTION_WORK_TARGET.account}/workers/scripts/${PRODUCTION_WORK_TARGET.checkpoint}`;
-    let priorNamespace: string | null = null;
-    if (roster.result.some(({ id }) => id === PRODUCTION_WORK_TARGET.checkpoint)) {
-      const settings = (await metadataGet(checkpointPath + '/settings')) as {
-        result: { bindings: Binding[] };
-      };
-      priorNamespace = settings.result.bindings.find((binding) => binding.name === 'CHECKPOINTS')
-        ?.namespace_id as string;
-      assert.match(
-        priorNamespace,
-        /^[a-f0-9]{32}$/,
-        'An existing checkpoint must retain its namespace',
-      );
-      const exposure = (await metadataGet(checkpointPath + '/subdomain')) as { result: unknown };
-      checkCheckpointExposure(exposure.result);
-    }
+    const priorNamespace = await inspectExistingCheckpoint(metadataGet, checkpointPath);
     if (workSchemaEnabled) {
       assert.match(reviewedOp.vars.WORK_CHECKPOINT_NAMESPACE_ID!, /^[a-f0-9]{32}$/);
       assert.equal(

@@ -240,7 +240,10 @@ impl Authorization {
     }
     pub fn holder_binding_available(&self, now: u64) -> Result<(), String> {
         self.live(now)?;
-        if self.is_batch() && self.staged.len() >= self.age_pool.as_ref().unwrap().size {
+        if self
+            .batch_size()
+            .is_some_and(|size| self.staged.len() >= size)
+        {
             return Err("wallet_transaction_unavailable".into());
         }
         match self.phase {
@@ -525,10 +528,14 @@ impl Authorization {
         let proof = signer.sign(header, claims)?;
         Ok(json!({"credential_configuration_id":self.configuration,"proofs":{"jwt":[proof]}}))
     }
-    pub fn is_batch(&self) -> bool {
+    fn batch_size(&self) -> Option<usize> {
         self.age_pool
             .as_ref()
-            .is_some_and(|b| b.mode == crate::age_pool::Mode::Batch)
+            .filter(|b| b.mode == crate::age_pool::Mode::Batch)
+            .map(|b| b.size)
+    }
+    pub fn is_batch(&self) -> bool {
+        self.batch_size().is_some()
     }
     /// Keep proofs private until every independently attested key is ready.
     pub fn stage_credential_proof(
@@ -539,9 +546,10 @@ impl Authorization {
         signer: &impl Signer,
         now: u64,
     ) -> Result<(), String> {
-        if !self.is_batch()
-            || self.staged.len() >= self.age_pool.as_ref().unwrap().size
-            || self.staged.first().is_some_and(|s| *s.nonce != nonce)
+        let Some(batch_size) = self.batch_size() else {
+            return Err("invalid_age_pool".into());
+        };
+        if self.staged.len() >= batch_size || self.staged.first().is_some_and(|s| *s.nonce != nonce)
         {
             return Err("invalid_age_pool".into());
         }
@@ -564,9 +572,11 @@ impl Authorization {
     /// Recheck all short-lived attestations immediately before each dispatch.
     pub fn batch_credential_request(&self, now: u64) -> Result<Value, String> {
         self.authorization_header(now)?;
-        if !self.is_batch()
-            || self.holder.is_some()
-            || self.staged.len() != self.age_pool.as_ref().unwrap().size
+        let Some(batch_size) = self.batch_size() else {
+            return Err("wallet_transaction_unavailable".into());
+        };
+        if self.holder.is_some()
+            || self.staged.len() != batch_size
             || self.staged.iter().any(|s| now >= s.until)
         {
             return Err("wallet_transaction_unavailable".into());

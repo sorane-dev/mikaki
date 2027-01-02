@@ -13,8 +13,6 @@ const DBSC_SHORT_LIVED_COOKIE_TTL_SECONDS: u64 = 300; // 5 minutes
 
 #[derive(Deserialize)]
 struct DbscSessionRow {
-    #[allow(dead_code)]
-    session_id: String,
     sso_id: String,
     public_key_sec1: Vec<u8>,
 }
@@ -279,11 +277,9 @@ pub(crate) async fn refresh(
     if !known {
         return crate::vault_http::error(401, "unknown_dbsc_session");
     }
-    let header = request.headers().get("Secure-Session-Response")?;
-    if header.is_none() {
+    let Some(header) = request.headers().get("Secure-Session-Response")? else {
         return rechallenge(&db, session_id).await;
-    }
-    let header = header.unwrap();
+    };
     let Some(jwt) = structured_string(&header) else {
         return crate::vault_http::error(400, "malformed_session_response");
     };
@@ -305,9 +301,7 @@ pub(crate) async fn refresh(
     };
 
     let session_row = db
-        .prepare(
-            "SELECT session_id, sso_id, public_key_sec1 FROM dbsc_session WHERE session_id = ?1",
-        )
+        .prepare("SELECT sso_id, public_key_sec1 FROM dbsc_session WHERE session_id = ?1")
         .bind(&[JsValue::from_str(session_id)])?
         .first::<DbscSessionRow>(None)
         .await?;

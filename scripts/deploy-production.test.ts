@@ -6,9 +6,11 @@ import {
   assertWaitlistMailKey,
   checkBindings,
   checkCheckpointExposure,
+  inspectExistingCheckpoint,
   productionRuntimeSecrets,
   sourceIsCurrent,
 } from './deploy-production.ts';
+import { InventoryError } from './production-worker-inventory.ts';
 import { productionWorkPacketDigest } from './production-work-packet.ts';
 import { identityTestTrust, productionIdentityTestProfile } from './identity-test-profile.ts';
 
@@ -648,4 +650,65 @@ test('downstream production bindings exclude raw storage and preserve exact name
     },
   };
   assert.throws(() => checkBindings(version, config), /Unexpected storage binding DB/);
+});
+
+test('inspectExistingCheckpoint reads the named Worker directly and fails closed on errors', async () => {
+  const checkpointPath = '/accounts/00000000000000000000000000000000/workers/scripts/checkpoint';
+  const namespaceId = '37be6d239cd4460f92eff179f72ad792';
+  const requested: string[] = [];
+  const existing = await inspectExistingCheckpoint(async (path) => {
+    requested.push(path);
+    if (path === `${checkpointPath}/settings`) {
+      return { result: { bindings: [{ name: 'CHECKPOINTS', namespace_id: namespaceId }] } };
+    }
+    if (path === `${checkpointPath}/subdomain`) {
+      return { result: { enabled: false, previews_enabled: false } };
+    }
+    throw new Error(`Unexpected endpoint: ${path}`);
+  }, checkpointPath);
+  assert.equal(existing, namespaceId);
+  assert.deepEqual(requested, [`${checkpointPath}/settings`, `${checkpointPath}/subdomain`]);
+
+  // Only exact Cloudflare 404 code 10007 means the checkpoint Worker is absent.
+  const absent = await inspectExistingCheckpoint(async () => {
+    throw new InventoryError(
+      `Cloudflare metadata 404; codes 10007; endpoint ${checkpointPath}/settings.`,
+    );
+  }, checkpointPath);
+  assert.equal(absent, null);
+
+  for (const error of [
+    new InventoryError(
+      `Cloudflare metadata 404; codes 10000; endpoint ${checkpointPath}/settings.`,
+    ),
+    new InventoryError(
+      `Cloudflare metadata 403; codes 10000; endpoint ${checkpointPath}/settings.`,
+    ),
+    new InventoryError(`Cloudflare metadata 500; endpoint ${checkpointPath}/settings.`),
+  ]) {
+    await assert.rejects(
+      inspectExistingCheckpoint(async () => {
+        throw error;
+      }, checkpointPath),
+      error,
+    );
+  }
+
+  await assert.rejects(
+    inspectExistingCheckpoint(async (path) => {
+      if (path === `${checkpointPath}/settings`) return { result: { bindings: [] } };
+      return { result: { enabled: false, previews_enabled: false } };
+    }, checkpointPath),
+    /An existing checkpoint must retain its namespace/,
+  );
+
+  await assert.rejects(
+    inspectExistingCheckpoint(async (path) => {
+      if (path === `${checkpointPath}/settings`) {
+        return { result: { bindings: [{ name: 'CHECKPOINTS', namespace_id: namespaceId }] } };
+      }
+      return { result: { enabled: true, previews_enabled: false } };
+    }, checkpointPath),
+    /workers\.dev and preview URLs disabled/,
+  );
 });

@@ -587,72 +587,70 @@ pub async fn verify_delegated_access_token_async(
     Ok(token)
 }
 
+/// Parameters for verifying a DPoP-bound `at+jwt` resource-server request.
+#[derive(Clone, Copy, Debug)]
+pub struct ResourceRequestContext<'a> {
+    pub method: &'a str,
+    pub request_uri: &'a str,
+    pub issuer_key: &'a IssuerPublicKey,
+    pub expected_issuer: &'a str,
+    pub expected_audience: &'a str,
+    pub now: u64,
+    pub skew_seconds: u64,
+}
+
 /// Reference RS check: validates both the `at+jwt` and its bound RFC 9449 DPoP proof.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::too_many_arguments)]
 pub fn verify_dpop_bound_resource_request(
     access_token: &str,
     dpop_proof: &str,
-    method: &str,
-    request_uri: &str,
-    issuer_key: &IssuerPublicKey,
-    expected_issuer: &str,
-    expected_audience: &str,
-    now: u64,
-    skew_seconds: u64,
+    context: &ResourceRequestContext<'_>,
 ) -> Result<(VerifiedDelegatedAccessToken, VerifiedDpopProof), TokenExchangeError> {
     let token = verify_delegated_access_token(
         access_token,
-        issuer_key,
-        expected_issuer,
-        expected_audience,
-        now,
-        skew_seconds,
+        context.issuer_key,
+        context.expected_issuer,
+        context.expected_audience,
+        context.now,
+        context.skew_seconds,
     )?;
     let proof = verify_dpop_proof(
         dpop_proof,
-        method,
-        request_uri,
+        context.method,
+        context.request_uri,
         DpopTarget::Resource {
             access_token,
             thumbprint: &token.claims.cnf.jkt,
         },
-        now,
+        context.now,
     )
     .map_err(|_| TokenExchangeError::InvalidDpop)?;
     Ok((token, proof))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn verify_dpop_bound_resource_request_async(
     access_token: &str,
     dpop_proof: &str,
-    method: &str,
-    request_uri: &str,
-    issuer_key: &IssuerPublicKey,
-    expected_issuer: &str,
-    expected_audience: &str,
-    now: u64,
-    skew_seconds: u64,
+    context: &ResourceRequestContext<'_>,
 ) -> Result<(VerifiedDelegatedAccessToken, VerifiedDpopProof), TokenExchangeError> {
     let token = verify_delegated_access_token_async(
         access_token,
-        issuer_key,
-        expected_issuer,
-        expected_audience,
-        now,
-        skew_seconds,
+        context.issuer_key,
+        context.expected_issuer,
+        context.expected_audience,
+        context.now,
+        context.skew_seconds,
     )
     .await?;
     let proof = verify_dpop_proof_async(
         dpop_proof,
-        method,
-        request_uri,
+        context.method,
+        context.request_uri,
         DpopTarget::Resource {
             access_token,
             thumbprint: &token.claims.cnf.jkt,
         },
-        now,
+        context.now,
     )
     .await
     .map_err(|_| TokenExchangeError::InvalidDpop)?;
@@ -857,18 +855,17 @@ mod tests {
             "dpop-rs-1",
             Some(&access_token),
         );
-        let (verified_tok, verified_rs_dpop) = verify_dpop_bound_resource_request(
-            &access_token,
-            &rs_dpop,
-            "GET",
-            "https://rs.example.org/items",
-            &issuer_pub,
-            "https://auth.mikaki.org",
-            "https://rs.example.org/items",
+        let rs_context = ResourceRequestContext {
+            method: "GET",
+            request_uri: "https://rs.example.org/items",
+            issuer_key: &issuer_pub,
+            expected_issuer: "https://auth.mikaki.org",
+            expected_audience: "https://rs.example.org/items",
             now,
-            5,
-        )
-        .unwrap();
+            skew_seconds: 5,
+        };
+        let (verified_tok, verified_rs_dpop) =
+            verify_dpop_bound_resource_request(&access_token, &rs_dpop, &rs_context).unwrap();
         assert_eq!(verified_tok.claims().act.sub, "agent-alpha");
         assert_eq!(verified_tok.claims().cnf.jkt, workload.thumbprint);
         assert_eq!(verified_rs_dpop.thumbprint(), workload.thumbprint);
@@ -889,6 +886,15 @@ mod tests {
             .unwrap()
             .sign(&signer)
             .unwrap();
+        let rs_context = ResourceRequestContext {
+            method: "GET",
+            request_uri: "https://rs.example.org/items",
+            issuer_key: &issuer_pub,
+            expected_issuer: "https://auth.mikaki.org",
+            expected_audience: "https://rs.example.org/items",
+            now,
+            skew_seconds: 5,
+        };
 
         // Stolen token replayed with attacker's DPoP key.
         let attacker_dpop = attacker.dpop_proof(
@@ -899,18 +905,7 @@ mod tests {
             Some(&token),
         );
         assert_eq!(
-            verify_dpop_bound_resource_request(
-                &token,
-                &attacker_dpop,
-                "GET",
-                "https://rs.example.org/items",
-                &issuer_pub,
-                "https://auth.mikaki.org",
-                "https://rs.example.org/items",
-                now,
-                5,
-            )
-            .err(),
+            verify_dpop_bound_resource_request(&token, &attacker_dpop, &rs_context).err(),
             Some(TokenExchangeError::InvalidDpop)
         );
 
@@ -923,18 +918,7 @@ mod tests {
             Some("different.token"),
         );
         assert_eq!(
-            verify_dpop_bound_resource_request(
-                &token,
-                &wrong_ath,
-                "GET",
-                "https://rs.example.org/items",
-                &issuer_pub,
-                "https://auth.mikaki.org",
-                "https://rs.example.org/items",
-                now,
-                5,
-            )
-            .err(),
+            verify_dpop_bound_resource_request(&token, &wrong_ath, &rs_context).err(),
             Some(TokenExchangeError::InvalidDpop)
         );
         let wrong_htm = workload.dpop_proof(
@@ -945,18 +929,7 @@ mod tests {
             Some(&token),
         );
         assert_eq!(
-            verify_dpop_bound_resource_request(
-                &token,
-                &wrong_htm,
-                "GET",
-                "https://rs.example.org/items",
-                &issuer_pub,
-                "https://auth.mikaki.org",
-                "https://rs.example.org/items",
-                now,
-                5,
-            )
-            .err(),
+            verify_dpop_bound_resource_request(&token, &wrong_htm, &rs_context).err(),
             Some(TokenExchangeError::InvalidDpop)
         );
         let wrong_htu = workload.dpop_proof(
@@ -967,18 +940,7 @@ mod tests {
             Some(&token),
         );
         assert_eq!(
-            verify_dpop_bound_resource_request(
-                &token,
-                &wrong_htu,
-                "GET",
-                "https://rs.example.org/items",
-                &issuer_pub,
-                "https://auth.mikaki.org",
-                "https://rs.example.org/items",
-                now,
-                5,
-            )
-            .err(),
+            verify_dpop_bound_resource_request(&token, &wrong_htu, &rs_context).err(),
             Some(TokenExchangeError::InvalidDpop)
         );
 

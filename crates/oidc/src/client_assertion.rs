@@ -126,7 +126,6 @@ impl ClientAssertionPolicy {
 }
 
 impl ClientAssertionKey {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         client_id: String,
         key_id: String,
