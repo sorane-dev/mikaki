@@ -8,7 +8,7 @@ There is no caller-supplied receipt, token, Git fact, repository handle or URL.
 
 ## Evidence and authority
 
-The [read-only checkpoint entrypoint](../crates/work-checkpoint-worker/worker.ts)
+The read-only checkpoint entrypoint (`crates/work-checkpoint-worker/worker.ts`, retired)
 returns a bounded projection of two closed initial effects and four closed mint
 records. Every mint must have retained Native bearer-refusal proof and a completed
 Git result. Its six synchronous SQLite reads precede `storage.sync()`. It has no

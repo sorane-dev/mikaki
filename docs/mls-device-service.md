@@ -12,7 +12,7 @@ The implementation is `crates/worker/src/messaging.rs` (retired per ADR 0018) an
 with `messaging-qualification` or the opt-in `messaging-beta` feature. The
 [limited product host](mls-beta.md) mounts the shared adapter only when its runtime
 flag is also enabled. Default production builds keep these routes disabled.
-The [schema](../crates/worker/messaging-migrations/0001_messaging.sql) is outside the production
+The schema (`crates/worker/messaging-migrations/0001_messaging.sql`, retired) is outside the production
 migration ledger. The local entrypoint (`crates/worker/examples/messaging_qualification.rs`, retired per ADR 0018)
 uses the same HTTP authorization/SQL code without a synthetic principal bypass.
 The fault wrapper (`design/probes/mls/server/worker-fixture.mjs`, retired per ADR 0018) is local-only.

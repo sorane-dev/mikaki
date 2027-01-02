@@ -1,7 +1,6 @@
 //! Ceremony evidence is bound to a server-side browser transaction.
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 pub mod delegation;
-pub mod work;
 
 #[cfg(feature = "webauthn")]
 use mikaki_webauthn::{self as webauthn, Invalid};

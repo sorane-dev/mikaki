@@ -53,34 +53,14 @@ function profileWasm(profile: ReleaseProfile, stamp = '') {
 }
 
 async function fakeBundle(entry: string, _config: string, output: string, upload: string) {
-  const wasm = entry.endsWith('checkpoint.mjs')
-    ? undefined
-    : await readFile(join(dirname(entry), '../index_bg.wasm'));
+  const wasm = await readFile(join(dirname(entry), '../index_bg.wasm'));
   assert.equal(
     execFileSync('cat', [entry], { encoding: 'utf8' }),
-    entry.endsWith('service.mjs')
-      ? 'fixture:worker/service.mjs'
-      : entry.endsWith('checkpoint.mjs')
-        ? 'fixture:worker/checkpoint.mjs'
-        : 'fixture:worker/shim.mjs',
+    entry.endsWith('service.mjs') ? 'fixture:worker/service.mjs' : 'fixture:worker/shim.mjs',
   );
-  writeFileSync(
-    join(
-      output,
-      entry.endsWith('service.mjs')
-        ? 'service.js'
-        : entry.endsWith('checkpoint.mjs')
-          ? 'checkpoint.js'
-          : 'shim.js',
-    ),
-    'bundled entry',
-  );
-  if (wasm) writeFileSync(join(output, 'module.wasm'), wasm);
-  const name = entry.endsWith('service.mjs')
-    ? 'service'
-    : entry.endsWith('checkpoint.mjs')
-      ? 'checkpoint'
-      : 'shim';
+  const name = entry.endsWith('service.mjs') ? 'service' : 'shim';
+  writeFileSync(join(output, `${name}.js`), 'bundled entry');
+  writeFileSync(join(output, 'module.wasm'), wasm);
   writeFileSync(join(output, `${name}.js.map`), 'debug source map excluded from upload size');
   const form = new FormData();
   form.set('metadata', JSON.stringify({ main_module: `${name}.js` }));
@@ -89,12 +69,11 @@ async function fakeBundle(entry: string, _config: string, output: string, upload
     new Blob(['bundled entry'], { type: 'application/javascript+module' }),
     `${name}.js`,
   );
-  if (!entry.endsWith('checkpoint.mjs'))
-    form.set(
-      'module.wasm',
-      new Blob([new Uint8Array(wasm!)], { type: 'application/wasm' }),
-      'module.wasm',
-    );
+  form.set(
+    'module.wasm',
+    new Blob([new Uint8Array(wasm)], { type: 'application/wasm' }),
+    'module.wasm',
+  );
   form.set(
     `${name}.js.map`,
     new Blob(['debug source map excluded from upload size'], {
@@ -135,12 +114,6 @@ async function fixture() {
   await mkdir(join(root, 'artifacts'));
   await mkdir(join(root, 'crates/worker/migrations'), { recursive: true });
   await mkdir(join(root, 'crates/userinfo-claim-worker'), { recursive: true });
-  await mkdir(join(root, 'crates/work-checkpoint-worker'), { recursive: true });
-  await writeFile(
-    join(root, 'crates/work-checkpoint-worker/wrangler.production.jsonc'),
-    '{"name":"checkpoint"}',
-  );
-  await writeFile(join(root, 'build/worker/checkpoint.mjs'), 'fixture:worker/checkpoint.mjs');
   await writeFile(join(root, 'crates/worker/wrangler.production.jsonc'), '{"name":"op"}');
   await writeFile(
     join(root, 'crates/userinfo-claim-worker/wrangler.production.jsonc'),
@@ -163,13 +136,6 @@ async function fixture() {
         ...names,
         ...(name === 'mikaki-worker' ? ['worker/service.mjs'] : []),
       ]);
-    execFileSync('tar', [
-      '-C',
-      join(root, 'build'),
-      '-czf',
-      join(root, 'artifacts/mikaki-work-checkpoint.tar.gz'),
-      'worker/checkpoint.mjs',
-    ]);
   };
   archive();
   return { root, archive };
@@ -245,13 +211,12 @@ test('upload preparation stages only verified archive members and records Wrangl
 
     const prepared = await prepareReleaseUpload(root, inventory, source, false, fakeBundle);
     assert.equal(prepared.result.promotion_ready, true);
-    assert.equal(prepared.result.workers.length, 3);
+    assert.equal(prepared.result.workers.length, 2);
     assert.equal(prepared.result.workers[0]?.bundle_files.length, 3);
     assert.equal(
       prepared.result.workers[0]?.bundle_raw_bytes,
       Buffer.byteLength('bundled entry') + profileWasm('default').length,
     );
-    assert.equal(prepared.result.workers[2]?.bundle_raw_bytes, Buffer.byteLength('bundled entry'));
     const changedSize = structuredClone(prepared.result);
     changedSize.workers[0]!.bundle_raw_bytes++;
     await assert.rejects(

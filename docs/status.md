@@ -5,9 +5,11 @@ scope ([ADR 0018](adr/0018-idp-focused-slimming.md),
 [ADR 0019](adr/0019-bounded-delegation-core.md)) with near-term execution
 prioritized on **Base IdP consolidation** and the **Verified-Identity-First IdP
 vertical slice** ([ADR 0020](adr/0020-verified-identity-idp-profile.md)).
-Repository-work copy/execution orchestration has been retired in Git history
-(Phases 4b-1 and 4b-2); Phase 4c D1/checkpoint decommissioning remains a
-separately gated rollout. This page keeps **recorded deployed evidence**,
+Repository-work copy/execution orchestration, `work-checkpoint-worker`, and
+historical `work_*` / `messaging_*` / `agent_*` schema objects are retired per
+[ADR 0018](adr/0018-idp-focused-slimming.md) and
+[ADR 0019](adr/0019-bounded-delegation-core.md) Phase 4c
+(`0013_retire_work_messaging_agent.sql`). This page keeps **recorded deployed evidence**,
 **locally verified main-branch work**, and **remaining acceptance gates**
 explicitly distinct (`CODE-PRIN-02`).
 
@@ -26,13 +28,15 @@ result, or proof that later main-branch PRs below are deployed in production.
 
 ### Post-baseline changes on `main` (locally verified / CI-verified, not claimed deployed)
 
-- **Work orchestration retirement ([ADR 0019](adr/0019-bounded-delegation-core.md)):**
+- **Work, Messaging, and Agent retirement ([ADR 0018](adr/0018-idp-focused-slimming.md) / [ADR 0019](adr/0019-bounded-delegation-core.md)):**
   Phase 4b-1 (`#406`, `f260f070`) retired the four copy/effect/git-host/source
   Workers, OP Work UI/routes/facades, 12 staged production copy bindings, and
   `work-effects` / `work-product` CI lanes (~58k lines removed). Phase 4b-2
   (`#411`, `52b61c74`) retired unused `crates/auth/src/work/` domain modules.
-  Issues `#199`–`#202` are superseded; Phase 4c (`work-checkpoint-worker`,
-  `work-migrations/`, `WORK_AUTHORITY_CHECKPOINT`) remains separately gated.
+  Phase 4c retires `crates/work-checkpoint-worker`, `work_store`, `op_authority`,
+  `work-migrations/`, `messaging-migrations/`, `WORK_AUTHORITY_CHECKPOINT`,
+  `WORK_CREDENTIAL_KEY_V1`, and `work-authority` CI via
+  `crates/worker/migrations/0013_retire_work_messaging_agent.sql`. Issues `#199`–`#202` are superseded.
 - **Bounded delegation core ([ADR 0019](adr/0019-bounded-delegation-core.md), `#352`):**
   Portable delegation/consent core (`#403`, `8a0b40f6`), RFC 8693 token exchange /
   RFC 9068 `at+jwt` / DPoP RS verification (`#404`, `bd48d1d6`), typed bridge,

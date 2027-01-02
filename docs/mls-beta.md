@@ -30,7 +30,7 @@ Mikakiインスタンスの1対1テキスト会話に固定する。製品ホス
 - 製品ルーター (`crates/worker/src/messaging_beta.rs`, retired per ADR 0018)はCargo feature `messaging-beta`と`MESSAGING_BETA_ENABLED=true`の両方を必要とする。既定ビルド・無効時の`/messaging/*`は404で、メッセージ用スキーマや署名鍵を必要としない。
 - 製品ルーターは上記の登録、指紋確認、招待、承認、配送、前景同期に必要なAPIだけを明示的に許可する。端末失効、会話の停止・再参加、端末鍵の切り替え、サーバー側blockは限定ベータへ公開せず404にする。完全な復旧実装と攻撃プローブは将来プロファイルの検証用に残すが、製品ホストからは到達できない。
 - `/vault/messaging-config`は通常の所有者認証後に有効状態・同じHTTPS origin・公開署名鍵・登録済み端末IDを返す。署名鍵の秘密部分は返さない。ベータのauthorityは同一originの製品設定を起点とし、相手の鍵の承認には別経路の指紋確認が必要。
-- [メッセージ用マイグレーション](../crates/worker/messaging-migrations/)は通常の本番マイグレーション一覧から分離する。`0001_messaging.sql`の後に`0002_beta_profile.sql`を適用する。後者は所有者ごとの端末スロットを1個に制限し、既存の複数端末データには失敗する。
+- メッセージ用マイグレーション (`crates/worker/messaging-migrations`, retired)は通常の本番マイグレーション一覧から分離する。`0001_messaging.sql`の後に`0002_beta_profile.sql`を適用する。後者は所有者ごとの端末スロットを1個に制限し、既存の複数端末データには失敗する。
 - `MIKAKI_ISSUER`、独立したEd25519の`MESSAGING_ISSUER_KEY`、既存のDB・Vaultバインディングが必要。署名鍵の値をコードや実行ログに記録しない。
 - クライアントとWasmはChatタブのロック解除後に読む。CSPのWasm実行許可もベータ有効時だけ加える。[CSPの仕様](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src)に従い、通常画面の既定ポリシーを維持する。ブラウザー用JSとWasmはビルドごとの出力から`assets/chat/`へ生成し、ベータ有効時のみ静的アセットバインディング経由で返す。サーバーWasmへは埋め込まず、既存の容量上限を維持する。
 

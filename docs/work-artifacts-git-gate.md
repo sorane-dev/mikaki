@@ -9,7 +9,7 @@ are unchanged. This is not remote Artifacts qualification or production activati
 
 ## Authority and single dispatch
 
-The [Native plan](../crates/worker/src/work_store/credentials.rs) derives the
+The Native plan (`crates/worker/src/work_store/credentials.rs`, retired) derives the
 repository, purpose/scope, branch, commit/tree, disclosure/preparation digests,
 observed token/expiry and wrapping-key generation from captured primary custody
 and the registered disclosure. Current owner epoch, source access/head, policy,

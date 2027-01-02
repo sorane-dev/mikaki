@@ -52,7 +52,7 @@ credential change, or external effect. Omitting this GC invocation preserves the
 same active authority. The operational evidence identifies its pending permit.
 This reasoning does not authorize settlement of an arbitrary unknown operation.
 
-[`settle-reviewed-auth-gc.ts`](../scripts/settle-reviewed-auth-gc.ts) pins the
+`settle-reviewed-auth-gc.ts` (retired) pins the
 production account, D1 database, checkpoint service, object, authority, sequence
 and exact permit digest. The CLI takes a private Wrangler remote-binding config
 and produces a read-only plan by default. It exposes no public Worker or route.

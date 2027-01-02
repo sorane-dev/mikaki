@@ -7,7 +7,7 @@ resource, checkpoint, production binding or deployment is changed.
 
 The native OP adapter (`crates/worker/src/work_effect.rs`, retired per [ADR 0019](adr/0019-bounded-delegation-core.md)) derives an exact
 initial plan from live managed-work authority. Inputs cannot supply a URL,
-namespace, SQL or credential. The [named OP facade](../crates/worker/service/authority-admin-facade.ts)
+namespace, SQL or credential. The named OP facade (`crates/worker/service/authority-admin-facade.ts`, retired)
 holds the OP environment; public and named facades refuse raw administration
 and effect RPC. The cold product adapter refuses effects by default.
 

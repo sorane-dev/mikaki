@@ -11,7 +11,7 @@ unfreeze or rebase. Missing, stale, pending or frozen checkpoint state still
 refuses the covered mutation and release paths.
 
 Human and control-plane separation are deployment policies. The production
-[administration policy](../../scripts/work-administration-policy.ts) selects
+administration policy (`scripts/work-administration-policy.ts`, retired) selects
 `operator_separation: optional`, allowing one operator to administer both
 resources. A deployment can select `required` and must then inventory distinct
 operator identities and verify their actual deployment/restore permissions.

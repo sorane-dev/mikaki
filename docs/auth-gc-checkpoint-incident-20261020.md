@@ -28,7 +28,7 @@ change, or external effect. Its SQL is unchanged from the incident source.
 
 ## Prepared operator settlement
 
-The existing [operator tool](../scripts/settle-reviewed-auth-gc.ts) is repinned to
+The existing operator tool (`scripts/settle-reviewed-auth-gc.ts`, retired) is repinned to
 this one incident. It no longer accepts the permit from the
 [earlier incident](auth-gc-checkpoint-incident-20261019.md).
 

@@ -157,7 +157,6 @@ pub async fn finish(
             return error(401, "invalid_registration");
         }
     };
-    crate::op_authority::require_current(&context.env).await?;
     if row.consumed != 0 {
         return if row.credential_id.as_deref() == Some(proof.id())
             && row.request_hash.as_deref() == Some(&hash)
@@ -180,10 +179,7 @@ pub async fn finish(
         .bind(&[JsValue::from_str(proof.id()),JsValue::from_str(proof.public_key()),JsValue::from_str(&row.user_handle),JsValue::from_f64(proof.counter() as f64),JsValue::from_f64(f64::from(proof.backup_eligible())),JsValue::from_f64(f64::from(proof.backup_state()))])?,
       db.prepare("DELETE FROM atomic_guard WHERE operation_id=?1").bind(&[JsValue::from_str(&guard)])?,
     ];
-    if crate::op_authority::batch(&context.env, statements)
-        .await
-        .is_err()
-    {
+    if db.batch(statements).await.is_err() {
         return error(409, "registration_conflict");
     }
     result(proof.id())
