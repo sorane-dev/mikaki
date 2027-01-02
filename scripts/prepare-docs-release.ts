@@ -31,7 +31,7 @@ const releaseDirectory = 'artifacts/docs-promotion';
 const manifestPath = `${releaseDirectory}/manifest.json`;
 const bundleDirectory = `${releaseDirectory}/bundle`;
 const bundlePath = `${bundleDirectory}/worker.js`;
-const ignoredWranglerBundleFiles = new Set(['README.md']);
+const ignoredWranglerBundleFiles = new Set(['README.md', 'worker.js.map']);
 const assetsDirectory = 'apps/mikaki-docs/dist';
 const defaultArchivePath = 'artifacts/mikaki-docs-rp.tar.gz';
 const maximumFileBytes = 32 * 1024 * 1024;
@@ -367,15 +367,21 @@ export async function stageDocsBundle(
 ): Promise<void> {
   const entries = await readdir(sourceDirectory, { withFileTypes: true });
   let foundWorker = false;
+  const unexpected: string[] = [];
   for (const entry of entries) {
     assert.ok(!entry.isSymbolicLink(), `Symlink is not a Docs bundle member: ${entry.name}`);
     assert.ok(entry.isFile(), `Unexpected Docs bundle directory: ${entry.name}`);
     if (entry.name === 'worker.js') {
       foundWorker = true;
     } else if (!ignoredWranglerBundleFiles.has(entry.name)) {
-      assert.fail(`Unexpected Docs bundle output: ${entry.name}`);
+      unexpected.push(entry.name);
     }
   }
+  assert.equal(
+    unexpected.length,
+    0,
+    `Unexpected Docs bundle output: ${unexpected.sort().join(', ')}`,
+  );
   assert.ok(foundWorker, 'Wrangler Docs bundle did not emit worker.js');
   const file = await open(
     join(sourceDirectory, 'worker.js'),
@@ -407,15 +413,18 @@ export async function stageDocsBundle(
   });
 }
 
-export async function createDocsRelease(root: string, source: ReleaseSource): Promise<void> {
-  await rm(join(root, releaseDirectory), { recursive: true, force: true });
+export async function bundleDocsWorker(root: string, destinationDirectory: string): Promise<void> {
   const staging = await mkdtemp(join(tmpdir(), 'mikaki-docs-bundle-'));
   try {
     await new Promise<void>((resolvePromise, reject) => {
       const child = spawn(
         'node_modules/.bin/wrangler',
         ['deploy', '--dry-run', '--outdir', staging, '--config', configPath],
-        { cwd: root, stdio: 'inherit' },
+        {
+          cwd: root,
+          env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+          stdio: 'inherit',
+        },
       );
       child.once('error', reject);
       child.once('exit', (code) =>
@@ -424,10 +433,15 @@ export async function createDocsRelease(root: string, source: ReleaseSource): Pr
           : reject(new Error(`Wrangler bundle failed (${code ?? 'signal'})`)),
       );
     });
-    await stageDocsBundle(staging, join(root, bundleDirectory));
+    await stageDocsBundle(staging, destinationDirectory);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
+}
+
+export async function createDocsRelease(root: string, source: ReleaseSource): Promise<void> {
+  await rm(join(root, releaseDirectory), { recursive: true, force: true });
+  await bundleDocsWorker(root, join(root, bundleDirectory));
   await recordDocsReleaseManifest(root, source);
   await verifyDocsRelease(root, source);
 }
