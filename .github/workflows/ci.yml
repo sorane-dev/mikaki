@@ -77,12 +77,14 @@ jobs:
           node --test scripts/publish-metrics.test.mjs
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo check --locked -p mikaki-worker --target wasm32-unknown-unknown
-          cargo check --locked -p mikaki-userinfo-claim-worker --target wasm32-unknown-unknown
+          cargo clippy --locked -p mikaki-worker --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --locked -p mikaki-userinfo-claim-worker --target wasm32-unknown-unknown -- -D warnings
           npm run format:check
           npm run check:ui
           npm run check:worker-ui
           npm run check:product-sources
+          npm run check:test-targets
+          npm run test:test-targets
           npm run check:service-authority
           npm run check:work-checkpoint
           npm run check:i18n

@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -18,7 +29,9 @@ const sourcePaths = [
 ] as const;
 const releaseDirectory = 'artifacts/docs-promotion';
 const manifestPath = `${releaseDirectory}/manifest.json`;
-const bundlePath = `${releaseDirectory}/bundle/worker.js`;
+const bundleDirectory = `${releaseDirectory}/bundle`;
+const bundlePath = `${bundleDirectory}/worker.js`;
+const ignoredWranglerBundleFiles = new Set(['README.md']);
 const assetsDirectory = 'apps/mikaki-docs/dist';
 const defaultArchivePath = 'artifacts/mikaki-docs-rp.tar.gz';
 const maximumFileBytes = 32 * 1024 * 1024;
@@ -101,6 +114,11 @@ async function manifestFor(root: string, source: ReleaseSource): Promise<DocsRel
 
 export async function verifyDocsRelease(root: string, source: ReleaseSource): Promise<void> {
   assert.equal(source.clean, true, 'Docs promotion requires a clean source checkout');
+  assert.deepEqual(
+    await filesUnder(root, bundleDirectory),
+    [bundlePath],
+    'Docs release bundle directory must contain only worker.js',
+  );
   const manifest = JSON.parse(
     await readFile(join(root, manifestPath), 'utf8'),
   ) as DocsReleaseManifest;
@@ -343,29 +361,73 @@ export async function recordDocsReleaseManifest(
   });
 }
 
+export async function stageDocsBundle(
+  sourceDirectory: string,
+  destinationDirectory: string,
+): Promise<void> {
+  const entries = await readdir(sourceDirectory, { withFileTypes: true });
+  let foundWorker = false;
+  for (const entry of entries) {
+    assert.ok(!entry.isSymbolicLink(), `Symlink is not a Docs bundle member: ${entry.name}`);
+    assert.ok(entry.isFile(), `Unexpected Docs bundle directory: ${entry.name}`);
+    if (entry.name === 'worker.js') {
+      foundWorker = true;
+    } else if (!ignoredWranglerBundleFiles.has(entry.name)) {
+      assert.fail(`Unexpected Docs bundle output: ${entry.name}`);
+    }
+  }
+  assert.ok(foundWorker, 'Wrangler Docs bundle did not emit worker.js');
+  const file = await open(
+    join(sourceDirectory, 'worker.js'),
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  let bytes: Buffer;
+  try {
+    const stat = await file.stat();
+    assert.ok(
+      stat.isFile() && stat.size > 0 && stat.size <= maximumFileBytes,
+      'Expected bounded Docs worker bundle',
+    );
+    const buffer = Buffer.alloc(stat.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const result = await file.read(buffer, length, buffer.length - length, null);
+      if (!result.bytesRead) break;
+      length += result.bytesRead;
+    }
+    assert.equal(length, stat.size, 'Docs worker bundle changed while reading');
+    bytes = buffer.subarray(0, length);
+  } finally {
+    await file.close();
+  }
+  await mkdir(destinationDirectory, { recursive: true });
+  await writeFile(join(destinationDirectory, 'worker.js'), bytes, {
+    flag: 'wx',
+    mode: 0o644,
+  });
+}
+
 export async function createDocsRelease(root: string, source: ReleaseSource): Promise<void> {
   await rm(join(root, releaseDirectory), { recursive: true, force: true });
-  await mkdir(join(root, `${releaseDirectory}/bundle`), { recursive: true });
-  await new Promise<void>((resolvePromise, reject) => {
-    const child = spawn(
-      'node_modules/.bin/wrangler',
-      [
-        'deploy',
-        '--dry-run',
-        '--outdir',
-        join(root, `${releaseDirectory}/bundle`),
-        '--config',
-        configPath,
-      ],
-      { cwd: root, stdio: 'inherit' },
-    );
-    child.once('error', reject);
-    child.once('exit', (code) =>
-      code === 0
-        ? resolvePromise()
-        : reject(new Error(`Wrangler bundle failed (${code ?? 'signal'})`)),
-    );
-  });
+  const staging = await mkdtemp(join(tmpdir(), 'mikaki-docs-bundle-'));
+  try {
+    await new Promise<void>((resolvePromise, reject) => {
+      const child = spawn(
+        'node_modules/.bin/wrangler',
+        ['deploy', '--dry-run', '--outdir', staging, '--config', configPath],
+        { cwd: root, stdio: 'inherit' },
+      );
+      child.once('error', reject);
+      child.once('exit', (code) =>
+        code === 0
+          ? resolvePromise()
+          : reject(new Error(`Wrangler bundle failed (${code ?? 'signal'})`)),
+      );
+    });
+    await stageDocsBundle(staging, join(root, bundleDirectory));
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
   await recordDocsReleaseManifest(root, source);
   await verifyDocsRelease(root, source);
 }

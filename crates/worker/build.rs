@@ -1,74 +1,55 @@
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn emit_ui_rerun_entries(manifest: &Path, dir: &Path) {
+    let mut entries = fs::read_dir(dir)
+        .expect("Worker UI directory")
+        .map(|entry| entry.expect("Worker UI entry"))
+        .collect::<Vec<_>>();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if name_str.starts_with('.') || name_str == "paraglide" {
+            continue;
+        }
+        let path = entry.path();
+        let file_type = entry.file_type().expect("Worker UI entry type");
+        if file_type.is_dir() {
+            if let Ok(rel) = path.strip_prefix(manifest) {
+                println!("cargo:rerun-if-changed={}", rel.display());
+            }
+            emit_ui_rerun_entries(manifest, &path);
+        } else if file_type.is_file()
+            && let Ok(rel) = path.strip_prefix(manifest)
+        {
+            println!("cargo:rerun-if-changed={}", rel.display());
+        }
+    }
+}
 
 fn main() {
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     println!("cargo:rerun-if-env-changed=GITHUB_SHA");
     println!("cargo:rerun-if-changed=migrations");
     println!("cargo:rerun-if-changed=../../branding");
-    println!("cargo:rerun-if-changed=ui/BrandMark.svelte");
-    println!("cargo:rerun-if-changed=ui/login.ts");
-    println!("cargo:rerun-if-changed=ui/login-history.ts");
-    println!("cargo:rerun-if-changed=ui/ConnectionReview.svelte");
-    println!("cargo:rerun-if-changed=ui/auth.css");
-    println!("cargo:rerun-if-changed=ui/login-connection.css");
-    println!("cargo:rerun-if-changed=ui/product.css");
-    println!("cargo:rerun-if-changed=ui/ProductHeader.svelte");
-    println!("cargo:rerun-if-changed=ui/NativeWalletLink.svelte");
-    println!("cargo:rerun-if-changed=ui/logout.html");
-    println!("cargo:rerun-if-changed=ui/vault.html");
-    println!("cargo:rerun-if-changed=ui/vault.ts");
-    println!("cargo:rerun-if-changed=ui/VaultSession.svelte");
-    println!("cargo:rerun-if-changed=ui/OwnerVaultSession.svelte");
-    println!("cargo:rerun-if-changed=ui/ProductWorkspace.svelte");
-    println!("cargo:rerun-if-changed=ui/native-workspace.ts");
-    println!("cargo:rerun-if-changed=ui/webmcp.ts");
-    println!("cargo:rerun-if-changed=ui/OwnerPasskeys.svelte");
-    println!("cargo:rerun-if-changed=ui/OwnerNameSharing.svelte");
-    println!("cargo:rerun-if-changed=ui/vault-owner-name-sharing.ts");
-    println!("cargo:rerun-if-changed=ui/vault-owner-passkeys.ts");
-    println!("cargo:rerun-if-changed=ui/vault-owner-crypto.ts");
-    println!("cargo:rerun-if-changed=ui/vault-owner-session.ts");
-    println!("cargo:rerun-if-changed=ui/vault-owner-store.ts");
-    println!("cargo:rerun-if-changed=ui/vault-owner-record-store.ts");
+    println!("cargo:rerun-if-changed=ui");
+    emit_ui_rerun_entries(&manifest, &manifest.join("ui"));
     println!("cargo:rerun-if-changed=../../package-lock.json");
     println!("cargo:rerun-if-changed=../../tools/svelte-check/package.json");
     println!("cargo:rerun-if-changed=../../tools/svelte-check/package-lock.json");
     println!("cargo:rerun-if-changed=../../tools/svelte-check/check.cjs");
-    println!("cargo:rerun-if-changed=ui/vault-owner-controller.ts");
-    println!("cargo:rerun-if-changed=ui/vault-login-prf.ts");
-    println!("cargo:rerun-if-changed=ui/vault-record-source.ts");
-    println!("cargo:rerun-if-changed=ui/vault-record-content.ts");
-    println!("cargo:rerun-if-changed=ui/vault-record-recipient-envelope.ts");
-    println!("cargo:rerun-if-changed=ui/recipient-directory-v2.ts");
-    println!("cargo:rerun-if-changed=ui/vault-lifecycle.ts");
-    println!("cargo:rerun-if-changed=ui/vault-context.ts");
-    println!("cargo:rerun-if-changed=ui/session-events.ts");
-    println!("cargo:rerun-if-changed=ui/logout.ts");
-    println!("cargo:rerun-if-changed=ui/Login.svelte");
-    println!("cargo:rerun-if-changed=ui/Home.svelte");
-    println!("cargo:rerun-if-changed=ui/WovenGate.svelte");
-    println!("cargo:rerun-if-changed=ui/woven-gate.ts");
-    println!("cargo:rerun-if-changed=ui/SessionCue.svelte");
-    println!("cargo:rerun-if-changed=ui/LivingSeal.svelte");
-    println!("cargo:rerun-if-changed=ui/seal-light.ts");
-    println!("cargo:rerun-if-changed=ui/Admin.svelte");
-    println!("cargo:rerun-if-changed=ui/admin.ts");
-    println!("cargo:rerun-if-changed=ui/Waitlist.svelte");
-    println!("cargo:rerun-if-changed=ui/waitlist.ts");
-    println!("cargo:rerun-if-changed=ui/Complete.svelte");
-    println!("cargo:rerun-if-changed=ui/complete.ts");
-    println!("cargo:rerun-if-changed=ui/locale.ts");
-    println!("cargo:rerun-if-changed=ui/vault-crypto.ts");
-    println!("cargo:rerun-if-changed=ui/vault-recipient-envelope.ts");
-    println!("cargo:rerun-if-changed=ui/recipient-directory.ts");
-    println!("cargo:rerun-if-changed=ui/tsconfig.json");
-    println!("cargo:rerun-if-changed=ui/vite.config.ts");
     println!("cargo:rerun-if-changed=../../project.inlang/settings.json");
     println!("cargo:rerun-if-changed=../../messages/ja.json");
     println!("cargo:rerun-if-changed=../../messages/en.json");
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
         return;
     }
-    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     let mut migrations = fs::read_dir(manifest.join("migrations"))
         .expect("Worker migrations directory")
         .map(|entry| {
